@@ -495,7 +495,7 @@ const parseSms = (sender, text, db) => {
     if ((m = noBal.match(/(자동출금|출금액|입금액|출금|입금|결제|승인)\s*([\d,]+)\s*원/))) {
         amount = parseNum(m[2]);
         kind = /입금/.test(m[1]) ? "입금" : "출금";
-    } else if ((m = noBal.match(/(입금|출금)\s+([\d,]+)/))) {
+    } else if ((m = noBal.match(/(입금|출금)(?:금액\s*:)?\s+([\d,]+)/))) {
         amount = parseNum(m[2]);
         kind = m[1] === "입금" ? "입금" : "출금";
     } else if ((m = noBal.match(/([\d,]+)\s*원/)) && parseNum(m[1]) && hasTxWord(noBal)) {
@@ -575,6 +575,7 @@ const parseSms = (sender, text, db) => {
             .filter(Boolean)
             .some((n) => (sender + " " + t).includes(n) || ((kind === "카드" || kind === "해외") && n.length >= 2 && t.includes(n.slice(0, 2))))
     );
+    if (!bankId && !card) return null;
     if (kind === "출금" && balance === null && card && /결제/.test(noBal)) kind = "카드";
     if ((kind === "카드" || kind === "해외") && card?.bankId) bankId = card.bankId;
 
