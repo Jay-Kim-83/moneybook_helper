@@ -13,6 +13,7 @@ const DB_PATH = path.join(DATA_DIR, "db.json");
 const TRANSACTIONS_PATH = path.join(DATA_DIR, "transactions.json");
 const MONTHLY_DIR = path.join(DATA_DIR, "monthly");
 const SECRET_PATH = path.join(DATA_DIR, ".session_secret");
+const RECEIPTS_DIR = path.join(DATA_DIR, "receipts");
 const DATABASE_URL = process.env.DATABASE_URL || "";
 const defaultData = () => ({ banks: [], accounts: [], cards: [], fixedExpenses: [], trips: [], currentBalances: {}, cardStats: {}, settings: {}, secrets: {} });
 const COLLECTIONS = ["banks", "accounts", "cards", "fixedExpenses", "trips"];
@@ -133,6 +134,17 @@ const fileStore = {
         ensureDir(DATA_DIR);
         fs.writeFileSync(this.listFile(name), JSON.stringify(list, null, 4));
     },
+    async putReceipt(id, data) {
+        ensureDir(RECEIPTS_DIR);
+        fs.writeFileSync(path.join(RECEIPTS_DIR, id), data);
+    },
+    async getReceipt(id) {
+        const file = path.join(RECEIPTS_DIR, id);
+        return fs.existsSync(file) ? fs.readFileSync(file) : null;
+    },
+    async deleteReceipts(ids) {
+        ids.forEach((id) => fs.rmSync(path.join(RECEIPTS_DIR, id), { force: true }));
+    },
 };
 
 const createPgStore = () => {
@@ -146,6 +158,7 @@ const createPgStore = () => {
             await q("CREATE TABLE IF NOT EXISTS kv (key text PRIMARY KEY, value jsonb NOT NULL)");
             await q("CREATE TABLE IF NOT EXISTS monthly (month text PRIMARY KEY, data jsonb NOT NULL)");
             await q("CREATE TABLE IF NOT EXISTS transactions (id text PRIMARY KEY, data jsonb NOT NULL)");
+            await q("CREATE TABLE IF NOT EXISTS receipts (id text PRIMARY KEY, data bytea NOT NULL)");
             const seeded = await q("SELECT 1 FROM kv WHERE key='db'");
             if (!seeded.rows.length) {
                 let seed = defaultData();
@@ -223,6 +236,16 @@ const createPgStore = () => {
         async writeList(name, list) {
             await q("INSERT INTO kv(key, value) VALUES($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2", [name, JSON.stringify(list)]);
         },
+        async putReceipt(id, data) {
+            await q("INSERT INTO receipts(id, data) VALUES($1, $2)", [id, data]);
+        },
+        async getReceipt(id) {
+            const { rows } = await q("SELECT data FROM receipts WHERE id = $1", [id]);
+            return rows[0]?.data || null;
+        },
+        async deleteReceipts(ids) {
+            if (ids.length) await q("DELETE FROM receipts WHERE id = ANY($1)", [ids]);
+        },
     };
 };
 
@@ -284,6 +307,9 @@ const pushApplebook = async (payload) => {
 };
 
 const genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const isReceiptId = (v) => /^[a-z0-9]{8,20}$/.test(v);
+const receiptIdsOf = (trip) => (trip?.items || []).flatMap((i) => i.receipts || []);
+const dropReceipts = (before, after) => store.deleteReceipts(receiptIdsOf(before).filter((r) => !receiptIdsOf(after).includes(r)));
 
 const digitsOf = (v) => String(v || "").replace(/\D/g, "");
 
@@ -391,6 +417,7 @@ const normalize = (collection, body) => {
                     payerId: String(i?.payerId || ""),
                     shareIds: list(i?.shareIds).map(String),
                     memo: String(i?.memo || ""),
+                    receipts: list(i?.receipts).map(String).filter(isReceiptId),
                 }))
                 .filter((i) => i.title && i.amount);
     }
@@ -932,6 +959,24 @@ const handleApi = async (req, res, parts) => {
         }
     }
 
+    if (collection === "receipts") {
+        if (method === "POST") {
+            const match = String((await readBody(req)).data || "").match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/);
+            if (!match) return send(res, 400, { error: "JPEG 이미지가 아닙니다" });
+            const data = Buffer.from(match[1], "base64");
+            if (data.length > 3 * 1024 * 1024) return send(res, 413, { error: "이미지가 너무 큽니다" });
+            const receiptId = genId();
+            await store.putReceipt(receiptId, data);
+            return send(res, 200, { id: receiptId });
+        }
+        if (method === "GET" && isReceiptId(id)) {
+            const data = await store.getReceipt(id);
+            if (!data) return send(res, 404, { error: "이미지를 찾을 수 없습니다" });
+            res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=31536000, immutable" });
+            return res.end(data);
+        }
+    }
+
     if (collection === "balances" && method === "PUT" && id) {
         const { amount } = await readBody(req);
         const db = await store.readDB();
@@ -1005,6 +1050,7 @@ const handleApi = async (req, res, parts) => {
             db[collection] = method === "POST" ? [...db[collection], item] : db[collection].map((x) => (x.id === id ? item : x));
             if (secret) storeSecret(db, item.id, { [secretKey]: String(secret) });
             await store.writeDB(db);
+            if (collection === "trips") await dropReceipts(prev, item);
             return send(res, 200, item);
         }
         if (method === "DELETE") {
@@ -1013,9 +1059,11 @@ const handleApi = async (req, res, parts) => {
                 db.cards = db.cards.filter((c) => c.bankId !== id);
                 db.fixedExpenses = db.fixedExpenses.filter((e) => e.bankId !== id);
             }
+            const removed = db[collection].find((x) => x.id === id);
             db[collection] = db[collection].filter((x) => x.id !== id);
             delete db.secrets[id];
             await store.writeDB(db);
+            if (collection === "trips") await dropReceipts(removed);
             return send(res, 200, { ok: true });
         }
     }
@@ -1054,6 +1102,7 @@ const server = http.createServer(async (req, res) => {
         const urlPath = req.url.split("?")[0];
         if (req.method === "GET") return await route(req, res, urlPath);
         await readRawBody(req);
+        if (urlPath === "/api/receipts") return await route(req, res, urlPath);
         await serialize(() => route(req, res, urlPath));
     } catch (err) {
         send(res, 500, { error: err.message });

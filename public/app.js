@@ -2103,6 +2103,7 @@ function renderTrips() {
                     ${i.txId ? `<span class="text-xs text-sky-500" title="수집된 거래에서 담은 항목">📩</span>` : ""}
                     ${i.memo ? `<span class="text-xs text-slate-400">${esc(i.memo)}</span>` : ""}
                 </span>
+                ${i.receipts?.length ? `<button onclick="event.stopPropagation(); showReceipts('${i.id}')" class="shrink-0 text-xs px-2 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100" title="증빙 이미지 보기">🧾 ${i.receipts.length}</button>` : ""}
                 <span class="font-bold tabular-nums text-sm shrink-0 text-slate-800">${won(i.amount)}</span>
             </div>`
               )
@@ -2299,12 +2300,20 @@ async function tripItemModal(trip, item) {
             </div>
             ${fieldLabel("메모")}
             <input id="ti_memo" class="swal2-input !m-0 !w-full" value="${esc(item.memo)}" />
+            ${fieldLabel("증빙 이미지")}
+            <div id="ti_receipts" class="flex flex-wrap gap-2"></div>
+            <label class="inline-flex items-center gap-1 mt-2 text-sm px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50 cursor-pointer">📎 이미지 추가<input type="file" accept="image/*" multiple class="hidden" onchange="addReceiptFiles(this)" /></label>
         </div>`,
         ...SAVE_DIALOG,
         showDenyButton: !!item.id,
         denyButtonText: "삭제",
         denyButtonColor: "#dc2626",
-        preConfirm: () => {
+        showLoaderOnConfirm: true,
+        didOpen: () => {
+            receiptDraft = (item.receipts || []).map((id) => ({ id, src: receiptUrl(id) }));
+            renderReceiptDraft();
+        },
+        preConfirm: async () => {
             const picked = [...document.querySelectorAll(".tiShare:checked")].map((c) => c.value);
             const v = {
                 title: document.getElementById("ti_title").value.trim(),
@@ -2315,10 +2324,71 @@ async function tripItemModal(trip, item) {
                 memo: document.getElementById("ti_memo").value.trim(),
             };
             const error = !v.title || !v.amount ? "내용과 금액을 입력하세요" : trip.members.length && !picked.length ? "부담 대상을 1곳 이상 선택하세요" : "";
-            return validated(error, v);
+            if (error) return validated(error);
+            try {
+                v.receipts = await Promise.all(receiptDraft.map(async (r) => r.id || (await api("POST", "/api/receipts", { data: r.src })).id));
+                return v;
+            } catch (e) {
+                return validated(`이미지를 올리지 못했습니다: ${e.message}`);
+            }
         },
     });
     return isDenied ? { remove: true } : value;
+}
+
+let receiptDraft = [];
+
+const receiptUrl = (id) => `/api/receipts/${id}`;
+
+async function shrinkImage(file) {
+    const img = await createImageBitmap(file).catch(() => {
+        throw new Error(`${file.name}을(를) 이미지로 읽지 못했습니다`);
+    });
+    const scale = Math.min(1, 1080 / img.width);
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * scale), height: Math.round(img.height * scale) });
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    img.close();
+    return canvas.toDataURL("image/jpeg", 0.82);
+}
+
+function renderReceiptDraft() {
+    document.getElementById("ti_receipts").innerHTML = receiptDraft
+        .map(
+            (r, n) => `<div class="relative">
+                <img src="${r.src}" class="w-16 h-16 object-cover object-top rounded-lg border border-slate-200" />
+                <button type="button" onclick="removeReceiptDraft(${n})" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-red-500 text-white text-xs leading-5" title="빼기">✕</button>
+            </div>`
+        )
+        .join("");
+}
+
+async function addReceiptFiles(input) {
+    try {
+        receiptDraft.push(...(await Promise.all([...input.files].map(async (f) => ({ src: await shrinkImage(f) })))));
+    } catch (e) {
+        Swal.showValidationMessage(e.message);
+    }
+    input.value = "";
+    renderReceiptDraft();
+}
+
+function removeReceiptDraft(n) {
+    receiptDraft.splice(n, 1);
+    renderReceiptDraft();
+}
+
+function showReceipts(itemId) {
+    const item = currentTrip().items.find((i) => i.id === itemId);
+    Swal.fire({
+        title: esc(item.title),
+        html: `<div class="max-h-[75vh] overflow-y-auto overscroll-contain space-y-3">${item.receipts.map((id) => `<a href="${receiptUrl(id)}" target="_blank"><img src="${receiptUrl(id)}" loading="lazy" class="w-full rounded-lg border border-slate-200" /></a>`).join("")}</div>`,
+        width: 560,
+        confirmButtonText: "닫기",
+        confirmButtonColor: "#4f46e5",
+    });
 }
 
 async function addTripItem() {
