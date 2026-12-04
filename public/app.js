@@ -2302,7 +2302,8 @@ async function tripItemModal(trip, item) {
             <input id="ti_memo" class="swal2-input !m-0 !w-full" value="${esc(item.memo)}" />
             ${fieldLabel("증빙 이미지")}
             <div id="ti_receipts" class="flex flex-wrap gap-2"></div>
-            <label class="inline-flex items-center gap-1 mt-2 text-sm px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50 cursor-pointer">📎 이미지 추가<input type="file" accept="image/*" multiple class="hidden" onchange="addReceiptFiles(this)" /></label>
+            <label class="inline-flex items-center gap-1 mt-2 text-sm px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50 cursor-pointer">📎 이미지 추가<input type="file" accept="image/*" multiple class="hidden" onchange="addReceipts([...this.files]); this.value = ''" /></label>
+            <span class="text-xs text-slate-400 ml-1">또는 캡처 후 Ctrl+V로 붙여넣기</span>
         </div>`,
         ...SAVE_DIALOG,
         showDenyButton: !!item.id,
@@ -2312,6 +2313,12 @@ async function tripItemModal(trip, item) {
         didOpen: () => {
             receiptDraft = (item.receipts || []).map((id) => ({ id, src: receiptUrl(id) }));
             renderReceiptDraft();
+            Swal.getPopup().addEventListener("paste", (e) => {
+                const images = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+                if (!images.length) return;
+                e.preventDefault();
+                addReceipts(images);
+            });
         },
         preConfirm: async () => {
             const picked = [...document.querySelectorAll(".tiShare:checked")].map((c) => c.value);
@@ -2358,20 +2365,19 @@ function renderReceiptDraft() {
     document.getElementById("ti_receipts").innerHTML = receiptDraft
         .map(
             (r, n) => `<div class="relative">
-                <img src="${r.src}" class="w-16 h-16 object-cover object-top rounded-lg border border-slate-200" />
+                <img src="${r.src}" onclick="openLightbox(this.src)" class="w-16 h-16 object-cover object-top rounded-lg border border-slate-200 cursor-zoom-in" />
                 <button type="button" onclick="removeReceiptDraft(${n})" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-red-500 text-white text-xs leading-5" title="빼기">✕</button>
             </div>`
         )
         .join("");
 }
 
-async function addReceiptFiles(input) {
+async function addReceipts(files) {
     try {
-        receiptDraft.push(...(await Promise.all([...input.files].map(async (f) => ({ src: await shrinkImage(f) })))));
+        receiptDraft.push(...(await Promise.all(files.map(async (f) => ({ src: await shrinkImage(f) })))));
     } catch (e) {
         Swal.showValidationMessage(e.message);
     }
-    input.value = "";
     renderReceiptDraft();
 }
 
@@ -2384,11 +2390,35 @@ function showReceipts(itemId) {
     const item = currentTrip().items.find((i) => i.id === itemId);
     Swal.fire({
         title: esc(item.title),
-        html: `<div class="max-h-[75vh] overflow-y-auto overscroll-contain space-y-3">${item.receipts.map((id) => `<a href="${receiptUrl(id)}" target="_blank"><img src="${receiptUrl(id)}" loading="lazy" class="w-full rounded-lg border border-slate-200" /></a>`).join("")}</div>`,
+        html: `<div class="max-h-[75vh] overflow-y-auto overscroll-contain space-y-3">${item.receipts.map((id) => `<img src="${receiptUrl(id)}" loading="lazy" onclick="openLightbox(this.src)" class="w-full rounded-lg border border-slate-200 cursor-zoom-in" />`).join("")}</div>`,
         width: 560,
         confirmButtonText: "닫기",
         confirmButtonColor: "#4f46e5",
     });
+}
+
+function openLightbox(src) {
+    const root = document.documentElement;
+    const prevOverflow = root.style.overflow;
+    const box = Object.assign(document.createElement("div"), {
+        className: "fixed inset-0 z-[2000] flex bg-black/90 overflow-auto overscroll-contain cursor-zoom-out",
+        innerHTML: `<img src="${src}" class="m-auto max-w-full" />
+            <button type="button" class="fixed top-3 right-3 w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 text-white text-xl" title="닫기">✕</button>`,
+    });
+    const close = () => {
+        box.remove();
+        root.style.overflow = prevOverflow;
+        document.removeEventListener("keydown", onKey, true);
+    };
+    const onKey = (e) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        close();
+    };
+    box.onclick = close;
+    document.addEventListener("keydown", onKey, true);
+    root.style.overflow = "hidden";
+    document.body.append(box);
 }
 
 async function addTripItem() {
