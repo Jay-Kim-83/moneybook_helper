@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>모임 정산</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet" />
+    <style>
+        body { font-family: "Noto Sans KR", sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+    <header class="bg-indigo-600 text-white shadow">
+        <div class="max-w-3xl mx-auto px-4 py-5 flex items-center gap-3">
+            <span class="text-2xl">🧳</span>
+            <h1 class="text-xl font-bold">모임 정산</h1>
+            <span class="ml-auto text-xs font-medium px-2.5 py-1 rounded-full bg-indigo-500/70">보기 전용</span>
+        </div>
+    </header>
+    <main id="view" class="max-w-3xl mx-auto px-4 py-6"></main>
+
+    <script src="trip-core.js"></script>
+    <script>
+        const token = location.hash.slice(1);
+        const shareApi = `/api/share/${encodeURIComponent(token)}`;
+        let sharedTrip = null;
+        const currentTrip = () => sharedTrip;
+        receiptBase = `${shareApi}/receipts`;
+
+        (async () => {
+            const view = document.getElementById("view");
+            const res = token ? await fetch(shareApi).catch(() => null) : null;
+            if (!res?.ok) {
+                view.innerHTML = card(emptyState("공유가 중지되었거나 없는 링크입니다."));
+                return;
+            }
+            sharedTrip = await res.json();
+            const s = settleTrip(sharedTrip);
+            document.title = `${sharedTrip.name} 정산`;
+            view.innerHTML = `<div class="grid grid-cols-1 gap-4">
+                ${tripHeadHtml(sharedTrip, s, "", false)}
+                ${card(`<h3 class="font-bold text-slate-700 mb-2">경비 내역 <span class="text-xs font-normal text-slate-400">(🧾를 누르면 증빙 이미지)</span></h3>${tripItemsHtml(sharedTrip, false)}`)}
+                ${card(`<h3 class="font-bold text-slate-700 mb-2">정산 결과</h3>${tripSettlementHtml(sharedTrip, s)}`)}
+            </div>`;
+        })();
+    </script>
+</body>
+</html>

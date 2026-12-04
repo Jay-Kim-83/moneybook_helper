@@ -434,6 +434,8 @@ const normalize = (collection, body) => {
     return data;
 };
 
+const publicTrip = ({ name, start, end, splitMode, closed, members, items }) => ({ name, start, end, splitMode, closed, members, items: items.map(({ txId, ...item }) => item) });
+
 const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
 const sign = (value) => `${value}.${crypto.createHmac("sha256", SESSION_SECRET).update(value).digest("base64url")}`;
 const issueToken = () => sign(String(Date.now() + SESSION_TTL));
@@ -814,6 +816,20 @@ const handleSystem = async (req, res, action) => {
     send(res, 404, { error: "잘못된 요청" });
 };
 
+const sendReceipt = async (res, id) => {
+    const data = await store.getReceipt(id);
+    if (!data) return send(res, 404, { error: "이미지를 찾을 수 없습니다" });
+    res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=31536000, immutable" });
+    res.end(data);
+};
+
+const handleShare = async (req, res, [token, sub, receiptId]) => {
+    const trip = token && (await store.readDB()).trips.find((t) => t.shareToken && safeEqual(t.shareToken, token));
+    if (req.method !== "GET" || !trip) return send(res, 404, { error: "공유가 중지되었거나 없는 링크입니다" });
+    if (sub === "receipts") return receiptIdsOf(trip).includes(receiptId) ? sendReceipt(res, receiptId) : send(res, 404, { error: "이미지를 찾을 수 없습니다" });
+    send(res, 200, publicTrip(trip));
+};
+
 const handleApi = async (req, res, parts) => {
     const [, collection, id] = parts;
     const method = req.method;
@@ -969,12 +985,17 @@ const handleApi = async (req, res, parts) => {
             await store.putReceipt(receiptId, data);
             return send(res, 200, { id: receiptId });
         }
-        if (method === "GET" && isReceiptId(id)) {
-            const data = await store.getReceipt(id);
-            if (!data) return send(res, 404, { error: "이미지를 찾을 수 없습니다" });
-            res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=31536000, immutable" });
-            return res.end(data);
-        }
+        if (method === "GET" && isReceiptId(id)) return sendReceipt(res, id);
+    }
+
+    if (collection === "trips" && parts[3] === "share" && ["POST", "DELETE"].includes(method)) {
+        const db = await store.readDB();
+        const trip = db.trips.find((t) => t.id === id);
+        if (!trip) return send(res, 404, { error: "모임을 찾을 수 없습니다" });
+        if (method === "POST") trip.shareToken ||= crypto.randomBytes(18).toString("base64url");
+        else delete trip.shareToken;
+        await store.writeDB(db);
+        return send(res, 200, trip);
     }
 
     if (collection === "balances" && method === "PUT" && id) {
@@ -1085,6 +1106,7 @@ const serveStatic = (req, res, urlPath) => {
 const route = async (req, res, urlPath) => {
     if (urlPath === "/api/login" || urlPath === "/api/logout") return handleAuth(req, res, urlPath.split("/")[2]);
     if (urlPath === "/api/ingest") return handleIngest(req, res);
+    if (urlPath.startsWith("/api/share/")) return handleShare(req, res, urlPath.split("/").slice(3));
     if (urlPath.startsWith("/api/")) {
         if (!isAuthed(req) && !(urlPath.startsWith("/api/transactions") && ingestAuthed(req))) return send(res, 401, { error: "로그인이 필요합니다" });
         if (urlPath.startsWith("/api/system/")) return handleSystem(req, res, urlPath.split("/")[3]);
