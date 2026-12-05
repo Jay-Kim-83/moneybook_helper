@@ -22,6 +22,8 @@ const sortedItems = (trip) => [...trip.items].sort((a, b) => a.at.localeCompare(
 
 const meOf = (members) => members.find((m) => m.me) || members.find((m) => m.name === "나") || members[0];
 
+const tripTotal = (trip) => trip.items.reduce((s, i) => s + i.amount, 0);
+
 const payerIdOf = (trip, item) => item.payerId || meOf(trip.members)?.id;
 
 const itemNote = (trip, item) => {
@@ -63,7 +65,7 @@ function settleTrip(trip) {
         if (!debtors[0].net) debtors.shift();
         if (!creditors[0].net) creditors.shift();
     }
-    return { rows, transfers, unpaid, total: trip.items.reduce((s, i) => s + i.amount, 0) };
+    return { rows, transfers, unpaid, total: tripTotal(trip) };
 }
 
 const tripHeadHtml = (trip, s, actions = "", showMe = true) => {
@@ -86,7 +88,7 @@ const tripHeadHtml = (trip, s, actions = "", showMe = true) => {
 
 const tripItemsHtml = (trip, editable) =>
     trip.items.length
-        ? sortedItems(trip)
+        ? `<div>${sortedItems(trip)
               .map(
                   (i) => `<div ${editable ? `onclick="editTripItem('${i.id}')"` : ""} class="flex items-center gap-3 py-2.5 border-b border-slate-100 last:border-0 ${editable ? "cursor-pointer hover:bg-slate-50" : ""}">
                 <span class="text-xs text-slate-400 tabular-nums w-12 shrink-0">${i.at.slice(5) || "—"}</span>
@@ -99,7 +101,11 @@ const tripItemsHtml = (trip, editable) =>
                 <span class="font-bold tabular-nums text-sm shrink-0 text-slate-800">${won(i.amount)}</span>
             </div>`
               )
-              .join("")
+              .join("")}</div>
+            <div class="flex items-center justify-between gap-3 pt-3 mt-1 border-t-2 border-slate-200">
+                <span class="text-sm font-bold text-slate-600 whitespace-nowrap">합계 <span class="text-xs font-normal text-slate-400">${trip.items.length}건</span></span>
+                <span class="font-bold tabular-nums text-indigo-600 whitespace-nowrap">${won(tripTotal(trip))}</span>
+            </div>`
         : emptyState("담긴 경비가 없습니다.");
 
 const tripSettlementHtml = (trip, s) => {
