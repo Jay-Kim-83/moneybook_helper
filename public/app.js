@@ -86,7 +86,7 @@ const formModal = async ({ title, fields, values = {}, validate }) => {
                 return `${label}<input id="f_${f.name}" type="text" inputmode="numeric" value="${comma(v)}" placeholder="${f.label}" oninput="formatMoneyInput(this)" class="swal2-input !m-0 !w-full" />`;
             }
             const textInput = `<input id="f_${f.name}" type="${f.type || "text"}" value="${esc(v)}" placeholder="${f.label}" class="swal2-input !m-0 !w-full" />`;
-            return label + (f.addressSearch ? withAddressSearch(textInput) : textInput);
+            return label + (f.addressSearch ? withAddressSearch(textInput, "f_") : textInput);
         })
         .join("");
     const { value } = await Swal.fire({
@@ -1996,10 +1996,14 @@ const loadScript = (src) =>
         document.head.append(script);
     }));
 
-const withAddressSearch = (inputHtml) =>
-    `<div class="flex gap-2 [&>input]:min-w-0">${inputHtml}<button type="button" onclick="searchAddress(this.previousElementSibling)" class="shrink-0 px-3 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">🔍 주소 검색</button></div>`;
+const fullAddress = (x) => [x.zipcode && `[${x.zipcode}]`, x.address].filter(Boolean).join(" ");
 
-async function searchAddress(input) {
+const withAddressSearch = (zipHtml, idPrefix) =>
+    `<div class="flex gap-2 [&>input]:min-w-0 [&>input]:!w-40">${zipHtml}<button type="button" onclick="searchAddress('${idPrefix}')" class="shrink-0 px-3 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">🔍 주소 검색</button></div>`;
+
+async function searchAddress(idPrefix) {
+    const zip = document.getElementById(`${idPrefix}zipcode`);
+    const input = document.getElementById(`${idPrefix}address`);
     try {
         await loadScript("https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js");
     } catch {
@@ -2016,6 +2020,7 @@ async function searchAddress(input) {
         height: "100%",
         oncomplete: (data) => {
             const address = data.userSelectedType === "J" ? data.jibunAddress : data.roadAddress;
+            zip.value = data.zonecode;
             input.value = `${address}${data.buildingName ? ` (${data.buildingName})` : ""} `;
             close();
             input.focus();
@@ -2400,7 +2405,8 @@ let CATEGORY_LIST = [];
 const ADDRESS_FIELDS = [
     { name: "name", label: "이름", required: true, aliases: ["성명", "고객명"] },
     { name: "phone", label: "연락처", type: "tel", aliases: ["전화번호", "휴대폰", "핸드폰"] },
-    { name: "address", label: "주소", aliases: [], addressSearch: true },
+    { name: "zipcode", label: "우편번호", aliases: [], addressSearch: true },
+    { name: "address", label: "주소", aliases: [] },
     { name: "memo", label: "메모", aliases: ["비고"] },
 ];
 
@@ -2498,7 +2504,7 @@ function drawAddressList() {
             <div class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
                     <p class="font-bold text-slate-800">${esc(a.name)} <span class="font-normal text-sm ml-1">${telLink(a.phone)}</span></p>
-                    ${a.address ? `<p class="text-sm text-slate-600 mt-1 break-words">${esc(a.address)}</p>` : ""}
+                    ${a.address ? `<p class="text-sm text-slate-600 mt-1 break-words">${esc(fullAddress(a))}</p>` : ""}
                     ${a.memo ? `<p class="text-xs text-slate-500 mt-1 break-words">📝 ${esc(a.memo)}</p>` : ""}
                 </div>
                 ${rowButtons("Address", a.id)}
@@ -2515,7 +2521,7 @@ const filterAddresses = (v) => {
 
 const copyAddress = (id) => {
     const a = findAddress(id);
-    copyText([personLine(a.name, a.phone), a.address].filter(Boolean).join("\n"), "연락처가 복사되었습니다");
+    copyText([personLine(a.name, a.phone), fullAddress(a)].filter(Boolean).join("\n"), "연락처가 복사되었습니다");
 };
 
 async function submitAddress(id, values) {
@@ -2537,7 +2543,7 @@ async function deleteAddress(id) {
     toast("success", "연락처가 삭제되었습니다");
 }
 
-const SALE_TEXT_FIELDS = ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "address", "category", "product", "paidDate", "memo"];
+const SALE_TEXT_FIELDS = ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "zipcode", "address", "category", "product", "paidDate", "memo"];
 
 const APPLE_CATEGORY = { id: "apple", name: "사과", icon: "🍎" };
 
@@ -2801,7 +2807,7 @@ function drawSales() {
         <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
                 <p class="text-sm"><span class="text-xs text-slate-400 tabular-nums mr-1">${mmdd(s.date)}</span><b class="text-slate-800">${esc(s.receiverName)}</b> ${telLink(s.receiverPhone)}</p>
-                <p class="text-sm text-slate-600 break-words">${esc(s.address)}</p>
+                <p class="text-sm text-slate-600 break-words">${esc(fullAddress(s))}</p>
                 <p class="text-xs text-slate-500">${[!bySender && (s.senderName || s.senderPhone) && `보낸 사람 ${esc(s.senderName)} ${telLink(s.senderPhone)}`, s.memo && esc(s.memo)].filter(Boolean).join(" · ")}</p>
             </div>
             <div class="text-right shrink-0">
@@ -2853,7 +2859,10 @@ function pickContact(who, key = sl(`${who}Name`).value) {
     if (!c) return;
     sl(`${who}Name`).value = c.name;
     sl(`${who}Phone`).value = c.phone;
-    if (who === "receiver" && c.address) sl("address").value = c.address;
+    if (who === "receiver" && c.address) {
+        sl("address").value = c.address;
+        sl("zipcode").value = c.zipcode || "";
+    }
 }
 
 function sameAsSender() {
@@ -2871,12 +2880,12 @@ async function saleModal(s) {
     const { value } = await Swal.fire({
         title: s.id ? "판매 수정" : "판매 등록",
         html: `<div class="text-left text-sm">
-            <datalist id="contactOptions">${CONTACTS.map((c) => `<option value="${esc(personLine(c.name, c.phone))}">${esc(c.address)}</option>`).join("")}</datalist>
+            <datalist id="contactOptions">${CONTACTS.map((c) => `<option value="${esc(personLine(c.name, c.phone))}">${esc(fullAddress(c))}</option>`).join("")}</datalist>
             ${fieldLabel("주문일")}${input("date", `type="date"`)}
             ${person("sender", "보내는 사람")}
             ${person("receiver", "받는 사람")}
             <button type="button" onclick="sameAsSender()" class="text-xs text-indigo-600 hover:underline mt-1">↑ 보내는 사람과 같음</button>
-            ${fieldLabel("받는 사람 주소")}${withAddressSearch(input("address"))}
+            ${fieldLabel("받는 사람 주소")}${withAddressSearch(input("zipcode", `placeholder="우편번호" inputmode="numeric"`), "sl_")}<div class="mt-2">${input("address", `placeholder="주소"`)}</div>
             <div class="grid sm:grid-cols-3 gap-x-2">
                 <div>${fieldLabel("분류")}<select id="sl_category" class="swal2-input !m-0 !w-full !flex">${optionTags(categoryOptions(), categoryOf(s))}</select></div>
                 <div class="sm:col-span-2">${fieldLabel("상품")}<select id="sl_product" class="swal2-input !m-0 !w-full !flex">${productOptionTags(s.date.slice(0, 4), categoryOf(s), s.product)}</select></div>
@@ -2937,7 +2946,7 @@ const editSale = (id) => submitSale(id, findSale(id));
 
 const toggleSalePaid = async (id, paid) => saleToast(await putSale(id, { paid, paidDate: paid ? today() : "" }));
 
-const SALE_LABELS = { date: "날짜", senderName: "보내는 사람", senderPhone: "보내는 사람 연락처", receiverName: "받는 사람", receiverPhone: "받는 사람 연락처", address: "주소", category: "분류", product: "상품", qty: "수량(박스)", price: "단가", amount: "금액", paid: "입금", paidDate: "입금일", memo: "메모" };
+const SALE_LABELS = { date: "날짜", senderName: "보내는 사람", senderPhone: "보내는 사람 연락처", receiverName: "받는 사람", receiverPhone: "받는 사람 연락처", zipcode: "우편번호", address: "주소", category: "분류", product: "상품", qty: "수량(박스)", price: "단가", amount: "금액", paid: "입금", paidDate: "입금일", memo: "메모" };
 
 const APPLEBOOK_STEPS = [
     ["added", "새로 추가"],
@@ -2978,7 +2987,7 @@ async function syncApplebook() {
 const copySale = (id) => {
     const s = findSale(id);
     copyText(
-        [`받는사람: ${personLine(s.receiverName, s.receiverPhone)}`, `주소: ${s.address}`, (s.senderName || s.senderPhone) && `보낸사람: ${personLine(s.senderName, s.senderPhone)}`].filter(Boolean).join("\n"),
+        [`받는사람: ${personLine(s.receiverName, s.receiverPhone)}`, `주소: ${fullAddress(s)}`, (s.senderName || s.senderPhone) && `보낸사람: ${personLine(s.senderName, s.senderPhone)}`].filter(Boolean).join("\n"),
         "배송 정보가 복사되었습니다"
     );
 };
@@ -3030,6 +3039,7 @@ const contactFromRow = (row) => {
     const cells = Object.entries(row).map(([header, v]) => [header.replace(/\s/g, ""), v]);
     const contact = Object.fromEntries(ADDRESS_FIELDS.map((f) => [f.name, cells.find(([header]) => [f.label, ...f.aliases].includes(header))?.[1] ?? ""]));
     if (typeof contact.phone === "number") contact.phone = `0${contact.phone}`;
+    if (typeof contact.zipcode === "number") contact.zipcode = String(contact.zipcode).padStart(5, "0");
     return contact;
 };
 

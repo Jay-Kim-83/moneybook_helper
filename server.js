@@ -24,8 +24,8 @@ const FIELDS = {
     cards: ["company", "alias", "cardLast4", "bankId", "payDay"],
     fixedExpenses: ["name", "amount", "bankId", "description"],
     trips: ["name", "start", "end", "splitMode", "closed", "members", "items"],
-    addresses: ["name", "phone", "address", "memo"],
-    sales: ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "address", "category", "product", "qty", "price", "amount", "paid", "paidDate", "memo"],
+    addresses: ["name", "phone", "zipcode", "address", "memo"],
+    sales: ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "zipcode", "address", "category", "product", "qty", "price", "amount", "paid", "paidDate", "memo"],
     products: ["year", "category", "name", "price"],
     categories: ["name", "icon"],
 };
@@ -339,15 +339,16 @@ const upsertContact = (contacts, { name, phone = "", ...fields }) => {
         contacts.push({ id: genId(), name, phone, ...fields });
         return "added";
     }
-    const changed = Object.entries(fields).filter(([k, v]) => v && found[k] !== v);
+    const movedAddress = fields.address && fields.address !== found.address;
+    const changed = Object.entries(fields).filter(([k, v]) => (v || (k === "zipcode" && movedAddress)) && (found[k] || "") !== (v || ""));
     changed.forEach(([k, v]) => (found[k] = v));
     return changed.length ? "updated" : "same";
 };
 
 const syncSaleContacts = async (prev, body, sale) => {
-    const touched = (keys) => keys.some((k) => k in body && body[k] !== prev[k]);
+    const touched = (keys) => keys.some((k) => k in body && (body[k] ?? "") !== (prev[k] ?? ""));
     const people = [
-        touched(["receiverName", "receiverPhone", "address"]) && { name: sale.receiverName, phone: sale.receiverPhone, address: sale.address },
+        touched(["receiverName", "receiverPhone", "zipcode", "address"]) && { name: sale.receiverName, phone: sale.receiverPhone, zipcode: sale.zipcode, address: sale.address },
         touched(["senderName", "senderPhone"]) && sale.senderName && { name: sale.senderName, phone: sale.senderPhone },
     ].filter(Boolean);
     if (!people.length) return null;
