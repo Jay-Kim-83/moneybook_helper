@@ -2351,6 +2351,7 @@ let addressQuery = "";
 let CONTACTS = [];
 let SALES = [];
 let PRODUCTS = [];
+let CATEGORY_LIST = [];
 
 const ADDRESS_FIELDS = [
     { name: "name", label: "이름", required: true, aliases: ["성명", "고객명"] },
@@ -2494,15 +2495,25 @@ async function deleteAddress(id) {
 
 const SALE_TEXT_FIELDS = ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "address", "category", "product", "paidDate", "memo"];
 
-const CATEGORIES = { apple: ["🍎", "사과"], juice: ["🧃", "사과즙"], etc: ["📦", "기타"] };
+const APPLE_CATEGORY = { id: "apple", name: "사과", icon: "🍎" };
 
-const categoryOf = (x) => (CATEGORIES[x?.category] ? x.category : "apple");
+const findCategory = (id) => CATEGORY_LIST.find((c) => c.id === id);
 
-const categoryIcon = (x) => CATEGORIES[categoryOf(x)][0];
+const categoryInfo = (x) => findCategory(x?.category) || findCategory("apple") || APPLE_CATEGORY;
 
-const categoryName = (x) => CATEGORIES[categoryOf(x)][1];
+const categoryOf = (x) => categoryInfo(x).id;
 
-const categoryOptions = Object.entries(CATEGORIES).map(([value, [icon, name]]) => ({ value, label: `${icon} ${name}` }));
+const iconOf = (c) => c.icon || "🏷️";
+
+const categoryIcon = (x) => iconOf(categoryInfo(x));
+
+const categoryName = (x) => categoryInfo(x).name;
+
+const CATEGORY_RANK = { apple: -2, juice: -1, etc: 1 };
+
+const sortedCategories = () => [...CATEGORY_LIST].sort((a, b) => (CATEGORY_RANK[a.id] || 0) - (CATEGORY_RANK[b.id] || 0) || a.id.localeCompare(b.id));
+
+const categoryOptions = () => sortedCategories().map((c) => ({ value: c.id, label: `${iconOf(c)} ${c.name}` }));
 
 const withItem = (list, item) => (list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item]);
 
@@ -2539,7 +2550,7 @@ async function submitProduct(id, values) {
         title: id ? "가격 수정" : "가격 추가",
         fields: [
             { name: "year", label: "연도", type: "select", options: yearOptions(years) },
-            { name: "category", label: "분류", type: "select", options: categoryOptions },
+            { name: "category", label: "분류", type: "select", options: categoryOptions() },
             { name: "name", label: "상품 (예: 부사 10kg, 사과즙 50포)", required: true },
             { name: "price", label: "한 박스 가격", type: "number", required: true },
         ],
@@ -2564,6 +2575,46 @@ async function deleteProduct(id) {
     PRODUCTS = PRODUCTS.filter((x) => x.id !== id);
     drawSales();
     toast("success", "삭제되었습니다");
+}
+
+function categoryCard() {
+    const line = (c) => `<div class="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 last:border-0 text-sm">
+        <span class="text-slate-700">${esc(iconOf(c))} ${esc(c.name)}</span>
+        ${rowButtons("Category", c.id, c.id === "apple" ? ["edit"] : ["edit", "delete"])}
+    </div>`;
+    return collapsible("saleCategories", "🗂️ 분류", sortedCategories().map(line).join("") + `<p class="text-xs text-slate-400 mt-2">분류는 들에촌愛에도 함께 반영됩니다. 「사과」는 분류가 없는 예전 기록의 기본값이라 지울 수 없습니다.</p>` + textButton("+ 분류 추가", "addCategory()", "text-indigo-600"));
+}
+
+async function submitCategory(id, values) {
+    const v = await formModal({
+        title: id ? "분류 수정" : "분류 추가",
+        fields: [
+            { name: "name", label: "분류 이름 (예: 사과즙)", required: true },
+            { name: "icon", label: "아이콘 (이모지 하나, 예: 🍐)" },
+        ],
+        values,
+        validate: (v) => (CATEGORY_LIST.some((c) => c.id !== id && c.name === v.name) ? `${v.name} 분류가 이미 있습니다` : ""),
+    });
+    if (!v) return;
+    const res = await saveList("categories", id, v);
+    CATEGORY_LIST = withItem(CATEGORY_LIST, res.item);
+    drawSales();
+    saleToast(res, "분류가 저장되었습니다");
+}
+
+const addCategory = () => submitCategory(null, {});
+
+const editCategory = (id) => submitCategory(id, findCategory(id));
+
+async function deleteCategory(id) {
+    const c = findCategory(id);
+    if ([...SALES, ...PRODUCTS].some((x) => categoryOf(x) === id)) return toast("warning", `${c.name} 분류를 쓰는 판매나 가격이 있어 지울 수 없습니다`, "먼저 그 판매·가격의 분류를 바꿔 주세요");
+    if (!(await confirmDelete(`${c.name} 분류가 삭제됩니다.`))) return;
+    const res = await api("DELETE", `/api/categories/${id}`);
+    CATEGORY_LIST = CATEGORY_LIST.filter((x) => x.id !== id);
+    if (saleView.category === id) saleView.category = "";
+    drawSales();
+    saleToast(res, "삭제되었습니다");
 }
 
 const productOptionTags = (year, category, current = "") => {
@@ -2687,7 +2738,7 @@ function monthChart(list) {
 }
 
 async function renderSales() {
-    [SALES, CONTACTS, PRODUCTS] = await Promise.all([api("GET", "/api/sales"), api("GET", "/api/addresses"), api("GET", "/api/products")]);
+    [SALES, CONTACTS, PRODUCTS, CATEGORY_LIST] = await Promise.all([api("GET", "/api/sales"), api("GET", "/api/addresses"), api("GET", "/api/products"), api("GET", "/api/categories")]);
     drawSales();
 }
 
@@ -2695,7 +2746,7 @@ function drawSales() {
     const el = document.getElementById("tab-sales");
     const header = sectionHeader("들에촌愛 판매", "+ 판매 등록", "addSale()", "", outlineButton("🔄 들에촌愛", "syncApplebook()", "border-red-300 text-red-600 hover:bg-red-50") + (SALES.length ? excelButton("exportSales()") : ""));
     if (!SALES.length) {
-        el.innerHTML = header + `<div class="grid gap-4">${priceCard()}${emptyState("등록된 판매 기록이 없습니다.")}</div>`;
+        el.innerHTML = header + `<div class="grid gap-4">${categoryCard()}${priceCard()}${emptyState("등록된 판매 기록이 없습니다.")}</div>`;
         return;
     }
     const list = filteredSales();
@@ -2738,7 +2789,7 @@ function drawSales() {
             ${card(`<div class="grid grid-cols-2 md:grid-cols-4 gap-2">
                 ${selectBox("setSaleView('year', this.value)", [{ value: "", label: "전체 연도" }, ...yearOptions(years)], saleView.year, "w-full")}
                 ${selectBox("setSaleView('month', this.value)", [{ value: "", label: "전체 월" }, ...Array.from({ length: 12 }, (_, i) => ({ value: pad0(i + 1), label: `${i + 1}월` }))], saleView.month, "w-full")}
-                ${selectBox("setSaleView('category', this.value)", [{ value: "", label: "전체 상품" }, ...categoryOptions], saleView.category, "w-full")}
+                ${selectBox("setSaleView('category', this.value)", [{ value: "", label: "전체 상품" }, ...categoryOptions()], saleView.category, "w-full")}
                 ${selectBox("setSaleView('sort', this.value)", sortOptions(SALE_SORTS), saleView.sort, "w-full")}
             </div>
             <div class="grid grid-cols-3 gap-2 mt-3">
@@ -2747,6 +2798,7 @@ function drawSales() {
                 ${statTile("미입금", won(total.unpaid), `${total.unpaidCount}건`, total.unpaidCount ? "text-red-500" : undefined)}
             </div>`)}
             ${monthChart(list)}
+            ${categoryCard()}
             ${priceCard()}
             ${list.length ? visibleSaleGroups(list).map(monthCard).join("") : emptyState("조건에 맞는 판매 기록이 없습니다.")}
         </div>`;
@@ -2782,7 +2834,7 @@ async function saleModal(s) {
             <button type="button" onclick="sameAsSender()" class="text-xs text-indigo-600 hover:underline mt-1">↑ 보내는 사람과 같음</button>
             ${fieldLabel("받는 사람 주소")}${input("address")}
             <div class="grid sm:grid-cols-3 gap-x-2">
-                <div>${fieldLabel("분류")}<select id="sl_category" class="swal2-input !m-0 !w-full !flex">${optionTags(categoryOptions, categoryOf(s))}</select></div>
+                <div>${fieldLabel("분류")}<select id="sl_category" class="swal2-input !m-0 !w-full !flex">${optionTags(categoryOptions(), categoryOf(s))}</select></div>
                 <div class="sm:col-span-2">${fieldLabel("상품")}<select id="sl_product" class="swal2-input !m-0 !w-full !flex">${productOptionTags(s.date.slice(0, 4), categoryOf(s), s.product)}</select></div>
             </div>
             <div class="grid grid-cols-3 gap-2">
