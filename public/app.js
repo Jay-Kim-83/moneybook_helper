@@ -85,7 +85,8 @@ const formModal = async ({ title, fields, values = {}, validate }) => {
             if (f.type === "number") {
                 return `${label}<input id="f_${f.name}" type="text" inputmode="numeric" value="${comma(v)}" placeholder="${f.label}" oninput="formatMoneyInput(this)" class="swal2-input !m-0 !w-full" />`;
             }
-            return `${label}<input id="f_${f.name}" type="${f.type || "text"}" value="${esc(v)}" placeholder="${f.label}" class="swal2-input !m-0 !w-full" />`;
+            const textInput = `<input id="f_${f.name}" type="${f.type || "text"}" value="${esc(v)}" placeholder="${f.label}" class="swal2-input !m-0 !w-full" />`;
+            return label + (f.addressSearch ? withAddressSearch(textInput) : textInput);
         })
         .join("");
     const { value } = await Swal.fire({
@@ -1980,6 +1981,49 @@ const currentTrip = () => DB.trips.find((t) => t.id === selectedTripId) || DB.tr
 
 const fieldLabel = (text) => `<label class="block font-medium text-slate-600 mt-3 mb-1">${text}</label>`;
 
+const scriptLoads = {};
+const loadScript = (src) =>
+    (scriptLoads[src] ??= new Promise((resolve, reject) => {
+        const script = Object.assign(document.createElement("script"), {
+            src,
+            onload: resolve,
+            onerror: () => {
+                delete scriptLoads[src];
+                script.remove();
+                reject();
+            },
+        });
+        document.head.append(script);
+    }));
+
+const withAddressSearch = (inputHtml) =>
+    `<div class="flex gap-2 [&>input]:min-w-0">${inputHtml}<button type="button" onclick="searchAddress(this.previousElementSibling)" class="shrink-0 px-3 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">🔍 주소 검색</button></div>`;
+
+async function searchAddress(input) {
+    try {
+        await loadScript("https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js");
+    } catch {
+        return toast("error", "주소 검색을 불러오지 못했습니다");
+    }
+    if (document.querySelector("[data-postcode]")) return;
+    const { box, close } = openOverlay(
+        "flex items-center justify-center bg-black/50 p-3",
+        `<div class="flex flex-col w-full max-w-lg h-[85vh] bg-white rounded-xl overflow-hidden"><div class="flex items-center justify-between px-4 py-2 border-b"><b>주소 검색</b><button type="button" aria-label="닫기" class="px-2 text-2xl leading-none">×</button></div><div data-postcode class="flex-1 overscroll-contain"></div></div>`
+    );
+    box.addEventListener("click", (e) => (e.target === box || e.target.closest("button")) && close());
+    new daum.Postcode({
+        width: "100%",
+        height: "100%",
+        oncomplete: (data) => {
+            const address = data.userSelectedType === "J" ? data.jibunAddress : data.roadAddress;
+            input.value = `${address}${data.buildingName ? ` (${data.buildingName})` : ""} `;
+            close();
+            input.focus();
+            input.setSelectionRange(input.value.length, input.value.length);
+        },
+    }).embed(box.querySelector("[data-postcode]"));
+}
+
 const textButton = (label, onClick, cls) => `<button onclick="${onClick}" class="${cls} hover:underline text-sm">${label}</button>`;
 
 const outlineButton = (label, onClick, cls = "border-slate-300 text-slate-600 hover:bg-slate-50") => `<button onclick="${onClick}" class="text-sm px-3 py-1.5 rounded-lg border ${cls}">${label}</button>`;
@@ -2356,7 +2400,7 @@ let CATEGORY_LIST = [];
 const ADDRESS_FIELDS = [
     { name: "name", label: "이름", required: true, aliases: ["성명", "고객명"] },
     { name: "phone", label: "연락처", type: "tel", aliases: ["전화번호", "휴대폰", "핸드폰"] },
-    { name: "address", label: "주소", aliases: [] },
+    { name: "address", label: "주소", aliases: [], addressSearch: true },
     { name: "memo", label: "메모", aliases: ["비고"] },
 ];
 
@@ -2832,7 +2876,7 @@ async function saleModal(s) {
             ${person("sender", "보내는 사람")}
             ${person("receiver", "받는 사람")}
             <button type="button" onclick="sameAsSender()" class="text-xs text-indigo-600 hover:underline mt-1">↑ 보내는 사람과 같음</button>
-            ${fieldLabel("받는 사람 주소")}${input("address")}
+            ${fieldLabel("받는 사람 주소")}${withAddressSearch(input("address"))}
             <div class="grid sm:grid-cols-3 gap-x-2">
                 <div>${fieldLabel("분류")}<select id="sl_category" class="swal2-input !m-0 !w-full !flex">${optionTags(categoryOptions(), categoryOf(s))}</select></div>
                 <div class="sm:col-span-2">${fieldLabel("상품")}<select id="sl_product" class="swal2-input !m-0 !w-full !flex">${productOptionTags(s.date.slice(0, 4), categoryOf(s), s.product)}</select></div>
@@ -2939,21 +2983,13 @@ const copySale = (id) => {
     );
 };
 
-let xlsxLoading = null;
-
 const loadXlsx = () =>
-    (xlsxLoading ??= new Promise((resolve, reject) =>
-        document.head.append(
-            Object.assign(document.createElement("script"), {
-                src: "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",
-                onload: () => resolve(window.XLSX),
-                onerror: () => {
-                    xlsxLoading = null;
-                    reject(new Error("엑셀 기능을 불러오지 못했습니다"));
-                },
-            })
-        )
-    ));
+    loadScript("https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js").then(
+        () => window.XLSX,
+        () => {
+            throw new Error("엑셀 기능을 불러오지 못했습니다");
+        }
+    );
 
 async function downloadXlsx(filename, sheets) {
     try {

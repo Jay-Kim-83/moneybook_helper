@@ -163,14 +163,10 @@ function showReceipts(itemId) {
     });
 }
 
-function openLightbox(src) {
+function openOverlay(className, innerHTML) {
     const root = document.documentElement;
     const prevOverflow = root.style.overflow;
-    const box = Object.assign(document.createElement("div"), {
-        className: "fixed inset-0 z-[2000] flex bg-black/90 overflow-auto overscroll-contain cursor-zoom-out",
-        innerHTML: `<img src="${src}" class="m-auto max-w-full" />
-            <button type="button" class="fixed top-3 right-3 w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 text-white text-xl" title="닫기">✕</button>`,
-    });
+    const box = Object.assign(document.createElement("div"), { className: `fixed inset-0 z-[2000] ${className}`, innerHTML });
     const close = () => {
         box.remove();
         root.style.overflow = prevOverflow;
@@ -181,8 +177,17 @@ function openLightbox(src) {
         e.stopPropagation();
         close();
     };
-    box.onclick = close;
     document.addEventListener("keydown", onKey, true);
     root.style.overflow = "hidden";
     document.body.append(box);
+    return { box, close };
+}
+
+function openLightbox(src) {
+    const { box, close } = openOverlay(
+        "flex bg-black/90 overflow-auto overscroll-contain cursor-zoom-out",
+        `<img src="${src}" class="m-auto max-w-full" />
+            <button type="button" class="fixed top-3 right-3 w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 text-white text-xl" title="닫기">✕</button>`
+    );
+    box.onclick = close;
 }
