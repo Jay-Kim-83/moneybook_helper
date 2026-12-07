@@ -25,8 +25,8 @@ const FIELDS = {
     fixedExpenses: ["name", "amount", "bankId", "description"],
     trips: ["name", "start", "end", "splitMode", "closed", "members", "items"],
     addresses: ["name", "phone", "address", "memo"],
-    sales: ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "address", "product", "qty", "price", "amount", "paid", "paidDate", "memo"],
-    products: ["year", "name", "price"],
+    sales: ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "address", "category", "product", "qty", "price", "amount", "paid", "paidDate", "memo"],
+    products: ["year", "category", "name", "price"],
 };
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
 
@@ -373,6 +373,7 @@ const LIST_TEXT = {
     date: (v) => day(v) || kstNow().slice(0, 10),
     paidDate: day,
     year: (v) => (/^\d{4}$/.test(v) ? v : ""),
+    category: (v) => (/^(apple|juice|etc)$/.test(v) ? v : "apple"),
 };
 
 const normalize = (collection, body) => {
