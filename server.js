@@ -317,7 +317,12 @@ const readCategories = async () => {
     return list.length ? list : DEFAULT_CATEGORIES;
 };
 const categoryInUse = async (id) => (await Promise.all(["sales", "products"].map((n) => store.readList(n)))).flat().some((x) => x.category === id);
-const APPLEBOOK_KEYS = { sales: { put: "sales", del: "deleted" }, categories: { put: "categories", del: "deletedCategories" } };
+const APPLEBOOK_KEYS = {
+    sales: { put: "sales", del: "deleted" },
+    categories: { put: "categories", del: "deletedCategories" },
+    products: { put: "products", del: "deletedProducts" },
+    addresses: { put: "contacts" },
+};
 const genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const isReceiptId = (v) => /^[a-z0-9]{8,20}$/.test(v);
 const receiptIdsOf = (trip) => (trip?.items || []).flatMap((i) => i.receipts || []);
@@ -1037,11 +1042,15 @@ const handleApi = async (req, res, parts) => {
     if (collection in LISTS) {
         const list = collection === "categories" ? await readCategories() : await store.readList(collection);
         if (method === "GET") return send(res, 200, list);
-        const toApplebook = (action, values) => (collection in APPLEBOOK_KEYS ? pushApplebook({ [APPLEBOOK_KEYS[collection][action]]: values }) : undefined);
+        const toApplebook = (action, values) => {
+            const key = APPLEBOOK_KEYS[collection]?.[action];
+            return key ? pushApplebook({ [key]: values }) : undefined;
+        };
         if (collection === "sales" && id === "applebook" && method === "POST") {
             if (!APPLEBOOK_SYNC_KEY) return send(res, 503, { error: "Render 환경변수 APPLEBOOK_SYNC_KEY가 설정되지 않았습니다" });
             const { dryRun } = await readBody(req);
-            const result = await pushApplebook({ sales: list, categories: await readCategories(), full: true, dryRun: dryRun !== false });
+            const [categories, products, contacts] = await Promise.all([readCategories(), store.readList("products"), store.readList("addresses")]);
+            const result = await pushApplebook({ sales: list, categories, products, contacts, full: true, dryRun: dryRun !== false });
             return send(res, result.error ? 502 : 200, result);
         }
         if (collection === "addresses" && id === "import" && method === "POST") {
@@ -1053,7 +1062,7 @@ const handleApi = async (req, res, parts) => {
                 counts[contact.name ? upsertContact(list, contact) : "invalid"]++;
             }
             if (counts.added || counts.updated) await store.writeList("addresses", list);
-            return send(res, 200, { contacts: list, ...counts });
+            return send(res, 200, { contacts: list, ...counts, applebook: counts.added || counts.updated ? await toApplebook("put", list) : undefined });
         }
         if (method === "DELETE" && id) {
             if (collection === "categories" && (id === "apple" || (await categoryInUse(id)))) return send(res, 409, { error: id === "apple" ? "사과 분류는 지울 수 없습니다" : "이 분류를 쓰는 판매나 가격이 있어 지울 수 없습니다" });

@@ -2964,13 +2964,15 @@ async function syncApplebook() {
         </li>`;
         const steps = APPLEBOOK_STEPS.filter(([k]) => plan[k].length);
         const notes = [plan.same && `이미 같음 ${plan.same}건`, plan.kept && `들에촌愛에서 지운 ${plan.kept}건은 그대로 둠`].filter(Boolean).join(" · ");
-        if (!steps.length) return toast("success", "들에촌愛와 이미 같습니다", notes);
+        const extras = [plan.products && `🏷️ 가격표 ${plan.products}건`, plan.contacts && `📒 주소록 ${plan.contacts}명`].filter(Boolean);
+        if (!steps.length && !extras.length) return toast("success", "들에촌愛와 이미 같습니다", notes);
         const { isConfirmed } = await Swal.fire({
             title: "🔄 들에촌愛 동기화 확인",
             html: `<div class="text-left text-sm max-h-[60vh] overflow-y-auto overscroll-contain pr-1">
                 ${steps.map(([k, label]) => `<p class="font-bold text-slate-700 mt-3 first:mt-0">${label} ${plan[k].length}건</p><ul>${plan[k].map(line).join("")}</ul>`).join("")}
+                ${extras.length ? `<p class="font-bold text-slate-700 mt-3 first:mt-0">함께 맞출 것: ${extras.join(" · ")}</p>` : ""}
                 ${notes ? `<p class="text-xs text-slate-500 mt-3">${notes}</p>` : ""}
-                <p class="text-xs text-slate-400 mt-2">가계부 판매를 기준으로 맞춥니다. 들에촌愛에서 직접 등록한 판매는 건드리지 않습니다.</p>
+                <p class="text-xs text-slate-400 mt-2">가계부를 기준으로 판매·가격표·주소록을 맞춥니다. 들에촌愛에서 직접 등록한 판매·가격은 건드리지 않고, 주소록은 지우지 않고 추가·갱신만 합니다.</p>
             </div>`,
             width: 560,
             ...SAVE_DIALOG,
