@@ -2417,6 +2417,18 @@ const personLine = (name, phone) => [name, phone].filter(Boolean).join(" ");
 const telLink = (phone) => (phone ? `<a href="tel:${esc(phone)}" class="text-indigo-600 hover:underline">${esc(phone)}</a>` : "");
 
 const searchKey = (s) => String(s).toLowerCase().replace(/[\s-]/g, "");
+const CHOSUNG = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+const chosungOf = (s) => s.replace(/[가-힣]/g, (c) => CHOSUNG[Math.floor((c.charCodeAt(0) - 0xac00) / 588)]);
+const matchesSearch = (text, q) => {
+    if (text.includes(q)) return true;
+    if (!/[ㄱ-ㅎ]/.test(q)) return false;
+    const initials = chosungOf(text);
+    const chars = [...q];
+    for (let i = 0; i <= text.length - chars.length; i++) {
+        if (chars.every((c, j) => (CHOSUNG.includes(c) ? initials : text)[i + j] === c)) return true;
+    }
+    return false;
+};
 
 const koCompare = new Intl.Collator("ko").compare;
 
@@ -2459,7 +2471,7 @@ const setAddressSort = (v) => {
 
 const visibleAddresses = () => {
     const q = searchKey(addressQuery);
-    return CONTACTS.filter((a) => !q || searchKey(ADDRESS_FIELDS.map((f) => a[f.name]).join("")).includes(q)).sort(ADDRESS_SORTS[addressSort][1]);
+    return CONTACTS.filter((a) => !q || matchesSearch(searchKey(ADDRESS_FIELDS.map((f) => a[f.name]).join("")), q)).sort(ADDRESS_SORTS[addressSort][1]);
 };
 
 const ROW_ACTIONS = { show: ["🔒 보기", "text-amber-600"], copy: ["복사", "text-slate-600"], edit: ["수정", "text-indigo-600"], delete: ["삭제", "text-red-600"] };
@@ -2487,7 +2499,7 @@ function renderAddresses() {
         sectionHeader(`주소록 <span class="text-sm font-normal text-slate-400">${count}명</span>`, "+ 연락처 추가", "saveAddress()", "", outlineButton("📤 엑셀 등록", "importAddresses()") + (count ? excelButton("exportAddresses()") : "")) +
         (count
             ? `<div class="flex gap-2 mb-4">
-                   <input type="search" value="${esc(addressQuery)}" oninput="filterAddresses(this.value)" placeholder="🔍 이름·연락처·주소 검색" class="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                   <input type="search" value="${esc(addressQuery)}" oninput="filterAddresses(this.value)" placeholder="🔍 이름·연락처·주소 검색(초성 가능)" class="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" />
                    ${selectBox("setAddressSort(this.value)", sortOptions(ADDRESS_SORTS), addressSort, "shrink-0")}
                </div>
                <div id="addressList" class="grid gap-3 md:grid-cols-2"></div>`
