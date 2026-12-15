@@ -2869,6 +2869,7 @@ function drawSales() {
 function pickContact(who, key = sl(`${who}Name`).value) {
     const c = CONTACTS.find((x) => personLine(x.name, x.phone) === key);
     if (!c) return;
+    hideSuggest(who);
     sl(`${who}Name`).value = c.name;
     sl(`${who}Phone`).value = c.phone;
     if (who === "receiver" && c.address) {
@@ -2876,6 +2877,23 @@ function pickContact(who, key = sl(`${who}Name`).value) {
         sl("zipcode").value = c.zipcode || "";
     }
 }
+
+function suggestContacts(who) {
+    const q = searchKey(sl(`${who}Name`).value);
+    const found = q ? CONTACTS.filter((c) => matchesSearch(searchKey(c.name + c.phone), q)).slice(0, 20) : [];
+    const box = sl(`${who}Suggest`);
+    box.innerHTML = found
+        .map(
+            (c) => `<button type="button" data-key="${esc(personLine(c.name, c.phone))}" onmousedown="event.preventDefault()" onclick="pickContact('${who}', this.dataset.key)" class="block w-full px-3 py-2 text-left hover:bg-indigo-50 border-b border-slate-100 last:border-0">
+                <span class="font-medium">${esc(c.name)}</span> <span class="text-slate-500">${esc(c.phone)}</span>
+                <span class="block text-xs text-slate-400 truncate">${esc(fullAddress(c))}</span>
+            </button>`,
+        )
+        .join("");
+    box.classList.toggle("hidden", !found.length);
+}
+
+const hideSuggest = (who) => sl(`${who}Suggest`).classList.add("hidden");
 
 function sameAsSender() {
     sl("receiverName").value = sl("senderName").value;
@@ -2886,13 +2904,14 @@ function sameAsSender() {
 async function saleModal(s) {
     const input = (k, attrs = "") => `<input id="sl_${k}" class="swal2-input !m-0 !w-full" value="${esc(s[k])}" ${attrs} />`;
     const person = (who, label) => `<div class="grid grid-cols-2 gap-2">
-        <div>${fieldLabel(label)}${input(`${who}Name`, `list="contactOptions" autocomplete="off" oninput="pickContact('${who}')"`)}</div>
+        <div class="relative">${fieldLabel(label)}${input(`${who}Name`, `autocomplete="off" placeholder="이름·초성" oninput="suggestContacts('${who}')" onfocus="suggestContacts('${who}')" onblur="hideSuggest('${who}')"`)}
+            <div id="sl_${who}Suggest" class="hidden absolute z-10 left-0 top-full mt-1 w-[200%] max-w-[calc(100vw-4rem)] max-h-56 overflow-y-auto overscroll-contain bg-white border border-slate-300 rounded-lg shadow-lg"></div>
+        </div>
         <div>${fieldLabel("연락처")}${input(`${who}Phone`, `type="tel"`)}</div>
     </div>`;
     const { value } = await Swal.fire({
         title: s.id ? "판매 수정" : "판매 등록",
         html: `<div class="text-left text-sm">
-            <datalist id="contactOptions">${CONTACTS.map((c) => `<option value="${esc(personLine(c.name, c.phone))}">${esc(fullAddress(c))}</option>`).join("")}</datalist>
             ${fieldLabel("주문일")}${input("date", `type="date"`)}
             ${person("sender", "보내는 사람")}
             ${person("receiver", "받는 사람")}
