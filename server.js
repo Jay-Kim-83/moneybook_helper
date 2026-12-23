@@ -24,8 +24,8 @@ const FIELDS = {
     cards: ["company", "alias", "cardLast4", "bankId", "payDay"],
     fixedExpenses: ["name", "amount", "bankId", "description"],
     trips: ["name", "start", "end", "splitMode", "closed", "members", "items"],
-    addresses: ["name", "phone", "zipcode", "address", "memo"],
-    sales: ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "zipcode", "address", "category", "product", "qty", "price", "amount", "paid", "paidDate", "memo"],
+    addresses: ["name", "phone", "zipcode", "address", "addressDetail", "memo"],
+    sales: ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "zipcode", "address", "addressDetail", "category", "product", "qty", "price", "amount", "paid", "paidDate", "memo"],
     products: ["year", "category", "name", "price"],
     categories: ["name", "icon"],
 };
@@ -331,7 +331,7 @@ const dropReceipts = (before, after) => store.deleteReceipts(receiptIdsOf(before
 const digitsOf = (v) => String(v || "").replace(/\D/g, "");
 
 const formatPhone = (v) => {
-    const m = digitsOf(v).match(/^(02|0\d{2})(\d{3,4})(\d{4})$/);
+    const m = digitsOf(v).match(/^(02|050\d|0\d{2})(\d{3,4})(\d{4})$/);
     return m ? m.slice(1).join("-") : v;
 };
 
@@ -345,7 +345,7 @@ const upsertContact = (contacts, { name, phone = "", ...fields }) => {
         return "added";
     }
     const movedAddress = fields.address && fields.address !== found.address;
-    const changed = Object.entries(fields).filter(([k, v]) => (v || (k === "zipcode" && movedAddress)) && (found[k] || "") !== (v || ""));
+    const changed = Object.entries(fields).filter(([k, v]) => (v || (movedAddress && ["zipcode", "addressDetail"].includes(k))) && (found[k] || "") !== (v || ""));
     changed.forEach(([k, v]) => (found[k] = v));
     return changed.length ? "updated" : "same";
 };
@@ -353,7 +353,7 @@ const upsertContact = (contacts, { name, phone = "", ...fields }) => {
 const syncSaleContacts = async (prev, body, sale) => {
     const touched = (keys) => keys.some((k) => k in body && (body[k] ?? "") !== (prev[k] ?? ""));
     const people = [
-        touched(["receiverName", "receiverPhone", "zipcode", "address"]) && { name: sale.receiverName, phone: sale.receiverPhone, zipcode: sale.zipcode, address: sale.address },
+        touched(["receiverName", "receiverPhone", "zipcode", "address"]) && { name: sale.receiverName, phone: sale.receiverPhone, zipcode: sale.zipcode, address: sale.address, addressDetail: sale.addressDetail },
         touched(["senderName", "senderPhone"]) && sale.senderName && { name: sale.senderName, phone: sale.senderPhone },
     ].filter(Boolean);
     if (!people.length) return null;

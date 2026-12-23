@@ -23,9 +23,9 @@ const comma = (v) => {
     return digits ? neg + Number(digits).toLocaleString("ko-KR") : neg;
 };
 
-function formatMoneyInput(el) {
+function reformatDigits(el, format) {
     const digitsBeforeCaret = el.value.slice(0, el.selectionStart).replace(/[^\d]/g, "").length;
-    el.value = comma(el.value);
+    el.value = format(el.value);
     let pos = 0, seen = 0;
     while (pos < el.value.length && seen < digitsBeforeCaret) {
         if (el.value.charCodeAt(pos) >= 48 && el.value.charCodeAt(pos) <= 57) seen++;
@@ -34,6 +34,19 @@ function formatMoneyInput(el) {
     if (pos === 0 && el.value.startsWith("-")) pos = 1;
     el.setSelectionRange(pos, pos);
 }
+
+const formatMoneyInput = (el) => reformatDigits(el, comma);
+
+const hyphenPhone = (v) => {
+    const digits = v.replace(/\D/g, "");
+    if (!digits.startsWith("0")) return digits.slice(0, 11);
+    const head = digits.startsWith("02") ? 2 : digits.startsWith("050") ? 4 : 3;
+    const rest = digits.slice(head, head + 8);
+    const middle = digits.startsWith("010") || rest.length > 7 ? 4 : 3;
+    return [digits.slice(0, head), rest.slice(0, middle), rest.slice(middle)].filter(Boolean).join("-");
+};
+
+const PHONE_ATTRS = `type="tel" inputmode="numeric" oninput="reformatDigits(this, hyphenPhone)"`;
 
 const txName = (t) => t.memo || t.title;
 
@@ -85,8 +98,8 @@ const formModal = async ({ title, fields, values = {}, validate }) => {
             if (f.type === "number") {
                 return `${label}<input id="f_${f.name}" type="text" inputmode="numeric" value="${comma(v)}" placeholder="${f.label}" oninput="formatMoneyInput(this)" class="swal2-input !m-0 !w-full" />`;
             }
-            const textInput = `<input id="f_${f.name}" type="${f.type || "text"}" value="${esc(v)}" placeholder="${f.label}" class="swal2-input !m-0 !w-full" />`;
-            return label + (f.addressSearch ? withAddressSearch(textInput, "f_") : textInput);
+            if (f.type === "address") return label + addressInputs("f_", values);
+            return `${label}<input id="f_${f.name}" ${f.type === "tel" ? PHONE_ATTRS : `type="${f.type || "text"}"`} value="${esc(v)}" placeholder="${f.label}" class="swal2-input !m-0 !w-full" />`;
         })
         .join("");
     const { value } = await Swal.fire({
@@ -114,7 +127,8 @@ const formModal = async ({ title, fields, values = {}, validate }) => {
                     Swal.showValidationMessage(`${f.label}을(를) 입력하세요`);
                     return false;
                 }
-                result[f.name] = f.type === "number" ? toNum(raw) : raw;
+                if (f.type === "address") Object.assign(result, readAddress("f_"));
+                else result[f.name] = f.type === "number" ? toNum(raw) : raw;
             }
             return validated(validate?.(result), result);
         },
@@ -1998,12 +2012,39 @@ const loadScript = (src) =>
 
 const fullAddress = (x) => [x.zipcode && `[${x.zipcode}]`, x.address].filter(Boolean).join(" ");
 
-const withAddressSearch = (zipHtml, idPrefix) =>
-    `<div class="flex gap-2 [&>input]:min-w-0 [&>input]:!w-40">${zipHtml}<button type="button" onclick="searchAddress('${idPrefix}')" class="shrink-0 px-3 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">🔍 주소 검색</button></div>`;
+const addressEls = (idPrefix) => ["zipcode", "address", "addressDetail"].map((k) => document.getElementById(idPrefix + k));
+
+const LOT_ADDRESS = /^(.*?(?:로|길|동|리|가|읍|면) ?(?:지하 ?|산 ?)?\d+(?:-\d+)?(?:번지)?,?(?: ?\([^)]*\))?) (\S.*)$/;
+
+const splitAddress = ({ address = "", addressDetail = "" }) => {
+    if (addressDetail && address.endsWith(` ${addressDetail}`)) return [address.slice(0, -addressDetail.length - 1), addressDetail];
+    return address.match(LOT_ADDRESS)?.slice(1) ?? [address, ""];
+};
+
+const addressInputs = (idPrefix, x) => {
+    const [base, detail] = splitAddress(x);
+    const locked = `readonly onclick="searchAddress('${idPrefix}')"`;
+    const lockedClass = "swal2-input !m-0 !bg-slate-100 !text-slate-600 cursor-pointer";
+    return `<div class="flex gap-2">
+            <input id="${idPrefix}zipcode" class="${lockedClass} min-w-0 !w-40" value="${esc(x.zipcode)}" ${locked} placeholder="우편번호" />
+            <button type="button" onclick="searchAddress('${idPrefix}')" class="shrink-0 px-3 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">🔍 주소 검색</button>
+        </div>
+        <textarea id="${idPrefix}address" rows="2" class="${lockedClass} block !w-full !h-auto !mt-2 !py-2 !border !border-slate-300 !rounded resize-none" ${locked} placeholder="「주소 검색」으로 주소를 찾아 주세요">${esc(base)}</textarea>
+        <input id="${idPrefix}addressDetail" class="swal2-input !m-0 !mt-2 !w-full" value="${esc(detail)}" autocomplete="off" placeholder="상세주소 (동·호수)" />`;
+};
+
+const readAddress = (idPrefix) => {
+    const [zipcode, base, addressDetail] = addressEls(idPrefix).map((el) => el.value.trim());
+    return { zipcode, address: base && addressDetail ? `${base} ${addressDetail}` : base, addressDetail };
+};
+
+const fillAddress = (idPrefix, x) => {
+    const values = [x.zipcode || "", ...splitAddress(x)];
+    addressEls(idPrefix).forEach((el, i) => (el.value = values[i]));
+};
 
 async function searchAddress(idPrefix) {
-    const zip = document.getElementById(`${idPrefix}zipcode`);
-    const input = document.getElementById(`${idPrefix}address`);
+    const [zip, base, detail] = addressEls(idPrefix);
     try {
         await loadScript("https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js");
     } catch {
@@ -2021,10 +2062,11 @@ async function searchAddress(idPrefix) {
         oncomplete: (data) => {
             const address = data.userSelectedType === "J" ? data.jibunAddress : data.roadAddress;
             zip.value = data.zonecode;
-            input.value = `${address}${data.buildingName ? ` (${data.buildingName})` : ""} `;
+            const found = `${address}${data.buildingName ? ` (${data.buildingName})` : ""}`;
+            if (base.value && base.value !== found) detail.value = "";
+            base.value = found;
             close();
-            input.focus();
-            input.setSelectionRange(input.value.length, input.value.length);
+            detail.focus();
         },
     }).embed(box.querySelector("[data-postcode]"));
 }
@@ -2405,8 +2447,8 @@ let CATEGORY_LIST = [];
 const ADDRESS_FIELDS = [
     { name: "name", label: "이름", required: true, aliases: ["성명", "고객명"] },
     { name: "phone", label: "연락처", type: "tel", aliases: ["전화번호", "휴대폰", "핸드폰"] },
-    { name: "zipcode", label: "우편번호", aliases: [], addressSearch: true },
-    { name: "address", label: "주소", aliases: [] },
+    { name: "zipcode", label: "우편번호", aliases: [] },
+    { name: "address", label: "주소", type: "address", aliases: [] },
     { name: "memo", label: "메모", aliases: ["비고"] },
 ];
 
@@ -2537,7 +2579,12 @@ const copyAddress = (id) => {
 };
 
 async function submitAddress(id, values) {
-    const v = await formModal({ title: id ? "연락처 수정" : "연락처 추가", fields: ADDRESS_FIELDS, values });
+    const v = await formModal({
+        title: id ? "연락처 수정" : "연락처 추가",
+        fields: ADDRESS_FIELDS.filter((f) => f.name !== "zipcode"),
+        values,
+        validate: (r) => (r.addressDetail && !r.address ? "「주소 검색」으로 주소를 먼저 찾아 주세요" : ""),
+    });
     if (!v) return;
     await saveList("addresses", id, v);
     toast("success", id ? "연락처가 수정되었습니다" : "연락처가 추가되었습니다");
@@ -2555,7 +2602,7 @@ async function deleteAddress(id) {
     toast("success", "연락처가 삭제되었습니다");
 }
 
-const SALE_TEXT_FIELDS = ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "zipcode", "address", "category", "product", "paidDate", "memo"];
+const SALE_TEXT_FIELDS = ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "category", "product", "paidDate", "memo"];
 
 const APPLE_CATEGORY = { id: "apple", name: "사과", icon: "🍎" };
 
@@ -2872,10 +2919,7 @@ function pickContact(who, key = sl(`${who}Name`).value) {
     hideSuggest(who);
     sl(`${who}Name`).value = c.name;
     sl(`${who}Phone`).value = c.phone;
-    if (who === "receiver" && c.address) {
-        sl("address").value = c.address;
-        sl("zipcode").value = c.zipcode || "";
-    }
+    if (who === "receiver" && c.address) fillAddress("sl_", c);
 }
 
 function suggestContacts(who) {
@@ -2907,7 +2951,7 @@ async function saleModal(s) {
         <div class="relative">${fieldLabel(label)}${input(`${who}Name`, `autocomplete="off" placeholder="이름·초성" oninput="suggestContacts('${who}')" onfocus="suggestContacts('${who}')" onblur="hideSuggest('${who}')"`)}
             <div id="sl_${who}Suggest" class="hidden absolute z-10 left-0 top-full mt-1 w-[200%] max-w-[calc(100vw-4rem)] max-h-56 overflow-y-auto overscroll-contain bg-white border border-slate-300 rounded-lg shadow-lg"></div>
         </div>
-        <div>${fieldLabel("연락처")}${input(`${who}Phone`, `type="tel"`)}</div>
+        <div>${fieldLabel("연락처")}${input(`${who}Phone`, `${PHONE_ATTRS} placeholder="숫자만"`)}</div>
     </div>`;
     const { value } = await Swal.fire({
         title: s.id ? "판매 수정" : "판매 등록",
@@ -2916,7 +2960,7 @@ async function saleModal(s) {
             ${person("sender", "보내는 사람")}
             ${person("receiver", "받는 사람")}
             <button type="button" onclick="sameAsSender()" class="text-xs text-indigo-600 hover:underline mt-1">↑ 보내는 사람과 같음</button>
-            ${fieldLabel("받는 사람 주소")}${withAddressSearch(input("zipcode", `placeholder="우편번호" inputmode="numeric"`), "sl_")}<div class="mt-2">${input("address", `placeholder="주소"`)}</div>
+            ${fieldLabel("받는 사람 주소")}${addressInputs("sl_", s)}
             <div class="grid sm:grid-cols-3 gap-x-2">
                 <div>${fieldLabel("분류")}<select id="sl_category" class="swal2-input !m-0 !w-full !flex">${optionTags(categoryOptions(), categoryOf(s))}</select></div>
                 <div class="sm:col-span-2">${fieldLabel("상품")}<select id="sl_product" class="swal2-input !m-0 !w-full !flex">${productOptionTags(s.date.slice(0, 4), categoryOf(s), s.product)}</select></div>
@@ -2945,8 +2989,8 @@ async function saleModal(s) {
         },
         preConfirm: () => {
             const val = (k) => sl(k).value.trim();
-            const v = { ...Object.fromEntries(SALE_TEXT_FIELDS.map((k) => [k, val(k)])), qty: toNum(val("qty")), price: toNum(val("price")), amount: toNum(val("amount")), paid: sl("paid").checked };
-            return validated(!v.receiverName || !v.address ? "받는 사람과 주소를 입력하세요" : "", v);
+            const v = { ...Object.fromEntries(SALE_TEXT_FIELDS.map((k) => [k, val(k)])), ...readAddress("sl_"), qty: toNum(val("qty")), price: toNum(val("price")), amount: toNum(val("amount")), paid: sl("paid").checked };
+            return validated(!v.receiverName ? "받는 사람을 입력하세요" : !v.address ? "「주소 검색」으로 주소를 찾아 주세요" : "", v);
         },
     });
     return value;
@@ -2979,6 +3023,8 @@ const toggleSalePaid = async (id, paid) => saleToast(await putSale(id, { paid, p
 
 const SALE_LABELS = { date: "날짜", senderName: "보내는 사람", senderPhone: "보내는 사람 연락처", receiverName: "받는 사람", receiverPhone: "받는 사람 연락처", zipcode: "우편번호", address: "주소", category: "분류", product: "상품", qty: "수량(박스)", price: "단가", amount: "금액", paid: "입금", paidDate: "입금일", memo: "메모" };
 
+const CHANGE_LABELS = { ...SALE_LABELS, addressDetail: "상세주소" };
+
 const APPLEBOOK_STEPS = [
     ["added", "새로 추가"],
     ["linked", "들에촌愛에 있던 같은 주문과 연결"],
@@ -2991,7 +3037,7 @@ async function syncApplebook() {
         const plan = await api("POST", "/api/sales/applebook", { dryRun: true });
         const line = (s) => `<li class="py-1.5 border-b border-slate-100 last:border-0">
             <span class="text-xs text-slate-400 tabular-nums mr-1">${mmdd(s.date)}</span><b>${esc(s.receiverName)}</b>${s.senderName ? ` <span class="text-xs text-slate-500">보낸 사람 ${esc(s.senderName)}</span>` : ""} <span class="tabular-nums">${won(s.amount)}</span>
-            ${s.changes.length ? `<p class="text-xs text-amber-600">바뀌는 칸: ${s.changes.map((k) => SALE_LABELS[k]).join(", ")}</p>` : ""}
+            ${s.changes.length ? `<p class="text-xs text-amber-600">바뀌는 칸: ${s.changes.map((k) => CHANGE_LABELS[k]).join(", ")}</p>` : ""}
         </li>`;
         const steps = APPLEBOOK_STEPS.filter(([k]) => plan[k].length);
         const notes = [plan.same && `이미 같음 ${plan.same}건`, plan.kept && `들에촌愛에서 지운 ${plan.kept}건은 그대로 둠`].filter(Boolean).join(" · ");
