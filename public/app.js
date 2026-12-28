@@ -1538,7 +1538,7 @@ async function renderMonthly() {
                   const manualAt = window._balancesManual[b.id];
                   const keepSaved = saved != null && (!live || !collected || manualAt >= collected.at);
                   return `<div class="flex items-center justify-between gap-3 py-2">
-            <span class="text-slate-700">🏦 ${b.name} <span data-balance-badge="${b.id}">${balanceBadge(b.id, keepSaved ? null : collected, live && manualAt)}</span></span>
+            <span class="text-slate-700">🏦 ${b.name} <span data-balance-badge="${b.id}" class="inline-block whitespace-nowrap">${balanceBadge(b.id, keepSaved ? null : collected, live && manualAt)}</span></span>
             <input data-balance="${b.id}" value="${comma(keepSaved ? saved : (collected?.amount ?? ""))}" type="text" inputmode="numeric" placeholder="잔액" oninput="editMonthlyBalance(this)"
                 class="border border-slate-300 rounded-lg px-3 py-1.5 w-40 text-right" />
         </div>`;
@@ -2071,11 +2071,6 @@ const readAddress = (idPrefix) => {
     return { zipcode, address: base && addressDetail ? `${base} ${addressDetail}` : base, addressDetail };
 };
 
-const fillAddress = (idPrefix, x) => {
-    const values = [x.zipcode || "", ...splitAddress(x)];
-    addressEls(idPrefix).forEach((el, i) => (el.value = values[i]));
-};
-
 async function searchAddress(idPrefix) {
     const [zip, base, detail] = addressEls(idPrefix);
     try {
@@ -2473,9 +2468,6 @@ async function addTxToTrip(t) {
 
 let addressQuery = "";
 let CONTACTS = [];
-let SALES = [];
-let PRODUCTS = [];
-let CATEGORY_LIST = [];
 
 const ADDRESS_FIELDS = [
     { name: "name", label: "이름", required: true, aliases: ["성명", "고객명"] },
@@ -2578,7 +2570,7 @@ function renderAddresses() {
                    ${selectBox("setAddressSort(this.value)", sortOptions(ADDRESS_SORTS), addressSort, "shrink-0")}
                </div>
                <div id="addressList" class="grid gap-3 md:grid-cols-2"></div>`
-            : emptyState("등록된 연락처가 없습니다. 들에촌愛 판매를 등록하면 보내는 사람·받는 사람이 자동으로 추가됩니다."));
+            : emptyState("등록된 연락처가 없습니다."));
     if (count) drawAddressList();
 }
 
@@ -2628,481 +2620,12 @@ const saveAddress = () => submitAddress(null);
 const editAddress = (id) => submitAddress(id, findAddress(id));
 
 async function deleteAddress(id) {
-    if (!(await confirmDelete(`${findAddress(id).name}님 연락처가 삭제됩니다. 판매 기록은 그대로 남습니다.`))) return;
+    if (!(await confirmDelete(`${findAddress(id).name}님 연락처가 삭제됩니다.`))) return;
     await api("DELETE", `/api/addresses/${id}`);
     CONTACTS = CONTACTS.filter((a) => a.id !== id);
     renderAddresses();
     toast("success", "연락처가 삭제되었습니다");
 }
-
-const SALE_TEXT_FIELDS = ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "category", "product", "paidDate", "memo"];
-
-const APPLE_CATEGORY = { id: "apple", name: "사과", icon: "🍎" };
-
-const findCategory = (id) => CATEGORY_LIST.find((c) => c.id === id);
-
-const categoryInfo = (x) => findCategory(x?.category) || findCategory("apple") || APPLE_CATEGORY;
-
-const categoryOf = (x) => categoryInfo(x).id;
-
-const iconOf = (c) => c.icon || "🏷️";
-
-const categoryIcon = (x) => iconOf(categoryInfo(x));
-
-const categoryName = (x) => categoryInfo(x).name;
-
-const CATEGORY_RANK = { apple: -2, juice: -1, etc: 1 };
-
-const sortedCategories = () => [...CATEGORY_LIST].sort((a, b) => (CATEGORY_RANK[a.id] || 0) - (CATEGORY_RANK[b.id] || 0) || a.id.localeCompare(b.id));
-
-const categoryOptions = () => sortedCategories().map((c) => ({ value: c.id, label: `${iconOf(c)} ${c.name}` }));
-
-const withItem = (list, item) => (list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item]);
-
-const thisYear = () => today().slice(0, 4);
-
-const descYears = (years) => [...new Set(years.filter(Boolean))].sort().reverse();
-
-const yearOptions = (years) => years.map((y) => ({ value: y, label: `${y}년` }));
-
-const productYears = () => descYears(PRODUCTS.map((p) => p.year));
-
-const productsOf = (year, category = "") => PRODUCTS.filter((p) => p.year === year && (!category || categoryOf(p) === category)).sort(byName);
-
-const findProduct = (id) => PRODUCTS.find((p) => p.id === id);
-
-function priceCard() {
-    const years = productYears().filter((y) => (!saleView.year || y === saleView.year) && productsOf(y, saleView.category).length);
-    const line = (p) => `<div class="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 last:border-0 text-sm">
-        <span class="text-slate-700">${categoryIcon(p)} ${esc(p.name)}</span>
-        <span class="flex items-center gap-3 shrink-0"><b class="tabular-nums text-slate-800">${won(p.price)}</b>${rowButtons("Product", p.id, ["edit", "delete"])}</span>
-    </div>`;
-    return collapsible(
-        "salePrices",
-        "🏷️ 가격표",
-        (years.length
-            ? years.map((y) => `<div class="mb-3"><p class="text-xs font-bold text-slate-500">${y}년</p>${productsOf(y, saleView.category).map(line).join("")}</div>`).join("")
-            : `<p class="text-sm text-slate-400 mb-3">가격을 등록해 두면 판매 등록 때 상품을 고르고 수량만 넣어도 금액이 계산됩니다.</p>`) + textButton("+ 가격 추가", "addProduct()", "text-indigo-600")
-    );
-}
-
-async function submitProduct(id, values) {
-    const years = descYears([String(Number(thisYear()) + 1), thisYear(), values.year, ...productYears()]);
-    const v = await formModal({
-        title: id ? "가격 수정" : "가격 추가",
-        fields: [
-            { name: "year", label: "연도", type: "select", options: yearOptions(years) },
-            { name: "category", label: "분류", type: "select", options: categoryOptions() },
-            { name: "name", label: "상품 (예: 부사 10kg, 사과즙 50포)", required: true },
-            { name: "price", label: "한 박스 가격", type: "number", required: true },
-        ],
-        values,
-        validate: (v) => (PRODUCTS.some((p) => p.id !== id && p.year === v.year && p.name === v.name) ? `${v.year}년 ${v.name} 가격이 이미 있습니다` : ""),
-    });
-    if (!v) return;
-    const { item } = await saveList("products", id, v);
-    PRODUCTS = withItem(PRODUCTS, item);
-    drawSales();
-    toast("success", "가격이 저장되었습니다");
-}
-
-const addProduct = () => submitProduct(null, { year: saleView.year || thisYear(), category: saleView.category });
-
-const editProduct = (id) => submitProduct(id, findProduct(id));
-
-async function deleteProduct(id) {
-    const p = findProduct(id);
-    if (!(await confirmDelete(`${p.year}년 ${p.name} 가격이 삭제됩니다. 이미 등록한 판매 기록은 그대로 남습니다.`))) return;
-    await api("DELETE", `/api/products/${id}`);
-    PRODUCTS = PRODUCTS.filter((x) => x.id !== id);
-    drawSales();
-    toast("success", "삭제되었습니다");
-}
-
-function categoryCard() {
-    const line = (c) => `<div class="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 last:border-0 text-sm">
-        <span class="text-slate-700">${esc(iconOf(c))} ${esc(c.name)}</span>
-        ${rowButtons("Category", c.id, c.id === "apple" ? ["edit"] : ["edit", "delete"])}
-    </div>`;
-    return collapsible("saleCategories", "🗂️ 분류", sortedCategories().map(line).join("") + `<p class="text-xs text-slate-400 mt-2">분류는 들에촌愛에도 함께 반영됩니다. 「사과」는 분류가 없는 예전 기록의 기본값이라 지울 수 없습니다.</p>` + textButton("+ 분류 추가", "addCategory()", "text-indigo-600"));
-}
-
-async function submitCategory(id, values) {
-    const v = await formModal({
-        title: id ? "분류 수정" : "분류 추가",
-        fields: [
-            { name: "name", label: "분류 이름 (예: 사과즙)", required: true },
-            { name: "icon", label: "아이콘 (이모지 하나, 예: 🍐)" },
-        ],
-        values,
-        validate: (v) => (CATEGORY_LIST.some((c) => c.id !== id && c.name === v.name) ? `${v.name} 분류가 이미 있습니다` : ""),
-    });
-    if (!v) return;
-    const res = await saveList("categories", id, v);
-    CATEGORY_LIST = withItem(CATEGORY_LIST, res.item);
-    drawSales();
-    saleToast(res, "분류가 저장되었습니다");
-}
-
-const addCategory = () => submitCategory(null, {});
-
-const editCategory = (id) => submitCategory(id, findCategory(id));
-
-async function deleteCategory(id) {
-    const c = findCategory(id);
-    if ([...SALES, ...PRODUCTS].some((x) => categoryOf(x) === id)) return toast("warning", `${c.name} 분류를 쓰는 판매나 가격이 있어 지울 수 없습니다`, "먼저 그 판매·가격의 분류를 바꿔 주세요");
-    if (!(await confirmDelete(`${c.name} 분류가 삭제됩니다.`))) return;
-    const res = await api("DELETE", `/api/categories/${id}`);
-    CATEGORY_LIST = CATEGORY_LIST.filter((x) => x.id !== id);
-    if (saleView.category === id) saleView.category = "";
-    drawSales();
-    saleToast(res, "삭제되었습니다");
-}
-
-const productOptionTags = (year, category, current = "") => {
-    const list = productsOf(year, category);
-    const kept = current && !list.some((p) => p.name === current) ? [{ value: current, label: current }] : [];
-    return optionTags([{ value: "", label: "직접 입력" }, ...list.map((p) => ({ value: p.name, label: `${p.name} · ${won(p.price)}` })), ...kept], current);
-};
-
-const saleYear = () => sl("date").value.slice(0, 4);
-
-const calcSaleAmount = () => {
-    const total = toNum(sl("qty").value) * toNum(sl("price").value);
-    if (total) sl("amount").value = comma(total);
-};
-
-const saleProduct = () => PRODUCTS.find((x) => x.year === saleYear() && x.name === sl("product").value);
-
-const lockSalePrice = (locked) => {
-    sl("price").readOnly = locked;
-    sl("price").classList.toggle("!bg-slate-100", locked);
-};
-
-function applySaleProduct() {
-    const p = saleProduct();
-    lockSalePrice(!!p);
-    if (!p) return;
-    sl("price").value = comma(p.price);
-    if (!toNum(sl("qty").value)) sl("qty").value = 1;
-    calcSaleAmount();
-}
-
-function refreshSaleProducts() {
-    sl("product").innerHTML = productOptionTags(saleYear(), sl("category").value, sl("product").value);
-    applySaleProduct();
-}
-
-const findSale = (id) => SALES.find((s) => s.id === id);
-
-const sl = (k) => document.getElementById(`sl_${k}`);
-
-const saleTotals = (list) =>
-    list.reduce(
-        (t, s) => ({ qty: t.qty + s.qty, amount: t.amount + s.amount, unpaidCount: t.unpaidCount + !s.paid, unpaid: t.unpaid + (s.paid ? 0 : s.amount) }),
-        { qty: 0, amount: 0, unpaidCount: 0, unpaid: 0 }
-    );
-
-const bySaleDate = (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
-
-const byNewest = (a, b) => bySaleDate(b, a);
-
-const SALE_SORTS = {
-    sender: ["보낸 사람순", (a, b) => !a.senderName - !b.senderName || koCompare(a.senderName, b.senderName) || byNewest(a, b)],
-    new: ["최신순", byNewest],
-    old: ["오래된순", bySaleDate, true],
-    name: ["받는 사람순", (a, b) => koCompare(a.receiverName, b.receiverName) || byNewest(a, b)],
-    amount: ["금액 높은순", (a, b) => b.amount - a.amount || byNewest(a, b)],
-    unpaid: ["미입금 먼저", (a, b) => a.paid - b.paid || byNewest(a, b)],
-};
-
-const saleView = { year: "", month: "", category: "", sort: savedChoice("saleOrder", SALE_SORTS) };
-
-const setSaleView = (key, v) => {
-    saleView[key] = v;
-    if (key === "sort") saveChoice("saleOrder", v);
-    drawSales();
-};
-
-const filteredSales = () => SALES.filter((s) => s.date.startsWith(saleView.year) && (!saleView.month || s.date.slice(5, 7) === saleView.month) && (!saleView.category || categoryOf(s) === saleView.category));
-
-const salesByMonth = (list, cmp, asc) => {
-    const groups = list.reduce((m, s) => ((m[s.date.slice(0, 7)] ||= []).push(s), m), {});
-    const months = Object.keys(groups).sort();
-    return (asc ? months : months.reverse()).map((m) => [m, groups[m].sort(cmp)]);
-};
-
-const visibleSaleGroups = (list) => salesByMonth(list, ...SALE_SORTS[saleView.sort].slice(1));
-
-const groupBySender = (items) =>
-    items.reduce((groups, s) => {
-        const last = groups.at(-1);
-        if (last && last[0] === s.senderName) last[1].push(s);
-        else groups.push([s.senderName, [s]]);
-        return groups;
-    }, []);
-
-const saleSummary = (items) => {
-    const t = saleTotals(items);
-    return `${items.length}건 · ${t.qty}박스 · ${won(t.amount)}${t.unpaidCount ? ` · <span class="text-red-500">미입금 ${t.unpaidCount}건</span>` : ""}`;
-};
-
-const senderPhones = (items) => [...new Set(items.map((s) => s.senderPhone).filter(Boolean))].map(telLink).join(" ");
-
-const monthOnly = (ym) => `${Number(ym.slice(-2))}월`;
-
-const monthLabel = (ym) => `${ym.slice(0, 4)}년 ${monthOnly(ym)}`;
-
-const monthTotals = (list) => salesByMonth(list, bySaleDate, true).map(([month, items]) => ({ month, count: items.length, ...saleTotals(items) }));
-
-const CHART_MONTHS = 12;
-
-function monthChart(list) {
-    const all = monthTotals(list);
-    const months = all.slice(-CHART_MONTHS);
-    const max = Math.max(0, ...months.map((t) => t.amount));
-    if (!max) return "";
-    const year = months[0].month.slice(0, 4);
-    const oneYear = months.at(-1).month.startsWith(year);
-    return collapsible(
-        "saleChart",
-        `📊 ${oneYear ? `${year}년 ` : ""}월별 매출${all.length > CHART_MONTHS ? ` <span class="text-sm font-normal text-slate-400">최근 ${CHART_MONTHS}달</span>` : ""}`,
-        `<ul class="space-y-2.5 text-sm">${months
-            .map(
-                (t) => `<li class="flex flex-wrap items-baseline justify-between gap-x-3 md:flex-nowrap md:items-center">
-                <span class="text-slate-600 md:w-24 md:shrink-0">${(oneYear ? monthOnly : monthLabel)(t.month)}</span>
-                <div class="h-3 mt-1 basis-full order-last md:order-none md:basis-auto md:flex-1 md:mt-0" aria-hidden="true">${t.amount ? `<div class="h-full rounded-r-[4px] bg-[#2a78d6]" style="width: max(4px, ${(t.amount / max) * 100}%)"></div>` : ""}</div>
-                <span class="md:w-44 md:shrink-0 md:text-right"><b class="tabular-nums text-slate-800">${won(t.amount)}</b>${t.qty ? ` <span class="text-xs text-slate-400">${t.qty}박스</span>` : ""}</span>
-            </li>`
-            )
-            .join("")}</ul>`
-    );
-}
-
-async function renderSales() {
-    [SALES, CONTACTS, PRODUCTS, CATEGORY_LIST] = await Promise.all([api("GET", "/api/sales"), api("GET", "/api/addresses"), api("GET", "/api/products"), api("GET", "/api/categories")]);
-    drawSales();
-}
-
-function drawSales() {
-    const el = document.getElementById("tab-sales");
-    const header = sectionHeader("들에촌愛 판매", "+ 판매 등록", "addSale()", "", outlineButton("🔄 들에촌愛", "syncApplebook()", "border-red-300 text-red-600 hover:bg-red-50") + (SALES.length ? excelButton("exportSales()") : ""));
-    if (!SALES.length) {
-        el.innerHTML = header + `<div class="grid gap-4">${categoryCard()}${priceCard()}${emptyState("등록된 판매 기록이 없습니다.")}</div>`;
-        return;
-    }
-    const list = filteredSales();
-    const total = saleTotals(list);
-    const years = descYears([...SALES.map((s) => s.date.slice(0, 4)), saleView.year]);
-    const bySender = saleView.sort === "sender";
-    const row = (s) => `<div class="py-3 border-b border-slate-100 last:border-0">
-        <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-                <p class="text-sm"><span class="text-xs text-slate-400 tabular-nums mr-1">${mmdd(s.date)}</span><b class="text-slate-800">${esc(s.receiverName)}</b> ${telLink(s.receiverPhone)}</p>
-                <p class="text-sm text-slate-600 break-words">${esc(fullAddress(s))}</p>
-                <p class="text-xs text-slate-500">${[!bySender && (s.senderName || s.senderPhone) && `보낸 사람 ${esc(s.senderName)} ${telLink(s.senderPhone)}`, s.memo && esc(s.memo)].filter(Boolean).join(" · ")}</p>
-            </div>
-            <div class="text-right shrink-0">
-                <p class="font-bold tabular-nums text-slate-800">${s.amount ? won(s.amount) : "-"}</p>
-                <p class="text-xs text-slate-500">${[`${categoryIcon(s)} ${esc(s.product || categoryName(s))}`, s.qty && `${s.qty}박스`].filter(Boolean).join(" · ")}</p>
-                <label class="inline-flex items-center gap-1 text-xs cursor-pointer ${s.paid ? "text-emerald-600" : "text-red-500"}"><input type="checkbox" class="w-4 h-4 accent-emerald-600" ${s.paid ? "checked" : ""} onchange="toggleSalePaid('${s.id}', this.checked)" /> ${s.paid ? `입금 ${s.paidDate ? mmdd(s.paidDate) : ""}` : "미입금"}</label>
-            </div>
-        </div>
-        <div class="mt-1">${rowButtons("Sale", s.id)}</div>
-    </div>`;
-    const senderBox = ([name, items]) => `<div class="mt-3 rounded-xl border border-indigo-200 overflow-hidden">
-        <div class="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2 bg-indigo-50">
-            <p class="text-sm"><span class="text-xs text-indigo-500 mr-1">보낸 사람</span><b class="text-indigo-800">${esc(name || "없음")}</b> ${senderPhones(items)}</p>
-            <span class="text-xs text-slate-500">${saleSummary(items)}</span>
-        </div>
-        <div class="px-3">${items.map(row).join("")}</div>
-    </div>`;
-    const monthCard = ([month, items]) =>
-        card(`<div class="flex flex-wrap items-baseline justify-between gap-2 mb-1">
-            <h3 class="font-bold text-slate-700">${monthLabel(month)}</h3>
-            <div class="flex items-baseline gap-3">
-                <span class="text-xs text-slate-500">${saleSummary(items)}</span>
-                ${textButton("📥 엑셀", `exportSales('${month}')`, "text-emerald-700")}
-            </div>
-        </div>${(bySender ? groupBySender(items).map(senderBox) : items.map(row)).join("")}`);
-    el.innerHTML =
-        header +
-        `<div class="grid gap-4">
-            ${card(`<div class="grid grid-cols-2 md:grid-cols-4 gap-2">
-                ${selectBox("setSaleView('year', this.value)", [{ value: "", label: "전체 연도" }, ...yearOptions(years)], saleView.year, "w-full")}
-                ${selectBox("setSaleView('month', this.value)", [{ value: "", label: "전체 월" }, ...Array.from({ length: 12 }, (_, i) => ({ value: pad0(i + 1), label: `${i + 1}월` }))], saleView.month, "w-full")}
-                ${selectBox("setSaleView('category', this.value)", [{ value: "", label: "전체 상품" }, ...categoryOptions()], saleView.category, "w-full")}
-                ${selectBox("setSaleView('sort', this.value)", sortOptions(SALE_SORTS), saleView.sort, "w-full")}
-            </div>
-            <div class="grid grid-cols-3 gap-2 mt-3">
-                ${statTile("판매", `${total.qty}박스`, `${list.length}건`)}
-                ${statTile("매출", won(total.amount), "금액 입력 기준")}
-                ${statTile("미입금", won(total.unpaid), `${total.unpaidCount}건`, total.unpaidCount ? "text-red-500" : undefined)}
-            </div>`)}
-            ${monthChart(list)}
-            ${categoryCard()}
-            ${priceCard()}
-            ${list.length ? visibleSaleGroups(list).map(monthCard).join("") : emptyState("조건에 맞는 판매 기록이 없습니다.")}
-        </div>`;
-}
-
-function pickContact(who, key = sl(`${who}Name`).value) {
-    const c = CONTACTS.find((x) => personLine(x.name, x.phone) === key);
-    if (!c) return;
-    hideSuggest(who);
-    sl(`${who}Name`).value = c.name;
-    sl(`${who}Phone`).value = c.phone;
-    if (who === "receiver" && c.address) fillAddress("sl_", c);
-}
-
-function suggestContacts(who) {
-    const q = searchKey(sl(`${who}Name`).value);
-    const found = q ? CONTACTS.filter((c) => matchesSearch(searchKey(c.name + c.phone), q)).slice(0, 20) : [];
-    const box = sl(`${who}Suggest`);
-    box.innerHTML = found
-        .map(
-            (c) => `<button type="button" data-key="${esc(personLine(c.name, c.phone))}" onmousedown="event.preventDefault()" onclick="pickContact('${who}', this.dataset.key)" class="block w-full px-3 py-2 text-left hover:bg-indigo-50 border-b border-slate-100 last:border-0">
-                <span class="font-medium">${esc(c.name)}</span> <span class="text-slate-500">${esc(c.phone)}</span>
-                <span class="block text-xs text-slate-400 truncate">${esc(fullAddress(c))}</span>
-            </button>`,
-        )
-        .join("");
-    box.classList.toggle("hidden", !found.length);
-}
-
-const hideSuggest = (who) => sl(`${who}Suggest`).classList.add("hidden");
-
-function sameAsSender() {
-    sl("receiverName").value = sl("senderName").value;
-    sl("receiverPhone").value = sl("senderPhone").value;
-    pickContact("receiver", personLine(sl("senderName").value, sl("senderPhone").value));
-}
-
-async function saleModal(s) {
-    const input = (k, attrs = "") => `<input id="sl_${k}" class="swal2-input !m-0 !w-full" value="${esc(s[k])}" ${attrs} />`;
-    const person = (who, label) => `<div class="grid grid-cols-2 gap-2">
-        <div class="relative">${fieldLabel(label)}${input(`${who}Name`, `autocomplete="off" placeholder="이름·초성" oninput="suggestContacts('${who}')" onfocus="suggestContacts('${who}')" onblur="hideSuggest('${who}')"`)}
-            <div id="sl_${who}Suggest" class="hidden absolute z-10 left-0 top-full mt-1 w-[200%] max-w-[calc(100vw-4rem)] max-h-56 overflow-y-auto overscroll-contain bg-white border border-slate-300 rounded-lg shadow-lg"></div>
-        </div>
-        <div>${fieldLabel("연락처")}${input(`${who}Phone`, `${PHONE_ATTRS} placeholder="숫자만"`)}</div>
-    </div>`;
-    const { value } = await Swal.fire({
-        title: s.id ? "판매 수정" : "판매 등록",
-        html: `<div class="text-left text-sm">
-            ${fieldLabel("주문일")}${input("date", `type="date"`)}
-            ${person("sender", "보내는 사람")}
-            ${person("receiver", "받는 사람")}
-            <button type="button" onclick="sameAsSender()" class="text-xs text-indigo-600 hover:underline mt-1">↑ 보내는 사람과 같음</button>
-            ${fieldLabel("받는 사람 주소")}${addressInputs("sl_", s)}
-            <div class="grid sm:grid-cols-3 gap-x-2">
-                <div>${fieldLabel("분류")}<select id="sl_category" class="swal2-input !m-0 !w-full !flex">${optionTags(categoryOptions(), categoryOf(s))}</select></div>
-                <div class="sm:col-span-2">${fieldLabel("상품")}<select id="sl_product" class="swal2-input !m-0 !w-full !flex">${productOptionTags(s.date.slice(0, 4), categoryOf(s), s.product)}</select></div>
-            </div>
-            <div class="grid grid-cols-3 gap-2">
-                <div>${fieldLabel("수량(박스)")}${input("qty", `type="number" inputmode="numeric" min="0"`)}</div>
-                <div>${fieldLabel("단가")}${moneyInput("sl_price", s.price || "")}</div>
-                <div>${fieldLabel("금액")}${moneyInput("sl_amount", s.amount || "")}</div>
-            </div>
-            <p class="text-xs text-slate-400 mt-1">상품을 고르면 단가는 가격표 값으로 고정되고(바꾸려면 가격표에서 수정), 금액은 수량 × 단가로 계산됩니다(금액은 직접 고칠 수 있음).</p>
-            <div class="grid grid-cols-2 gap-2 items-end">
-                <label class="inline-flex items-center gap-1.5 py-2 cursor-pointer"><input id="sl_paid" type="checkbox" class="w-4 h-4 accent-emerald-600" ${s.paid ? "checked" : ""} /> 입금 확인</label>
-                <div>${fieldLabel("입금일")}${input("paidDate", `type="date"`)}</div>
-            </div>
-            ${fieldLabel("메모")}${input("memo")}
-            <p class="text-xs text-slate-400 mt-3">직접 입력한 사람은 저장할 때 주소록에 자동 등록되고, 주소가 바뀌면 주소록도 새 주소로 갱신됩니다.</p>
-        </div>`,
-        ...SAVE_DIALOG,
-        didOpen: () => {
-            lockSalePrice(!!saleProduct());
-            sl("product").addEventListener("change", applySaleProduct);
-            ["date", "category"].forEach((k) => sl(k).addEventListener("change", refreshSaleProducts));
-            ["qty", "price"].forEach((k) => sl(k).addEventListener("input", calcSaleAmount));
-            sl("paid").addEventListener("change", () => (sl("paidDate").value = sl("paid").checked ? sl("paidDate").value || today() : ""));
-            sl("paidDate").addEventListener("change", () => (sl("paid").checked = !!sl("paidDate").value));
-        },
-        preConfirm: () => {
-            const val = (k) => sl(k).value.trim();
-            const v = { ...Object.fromEntries(SALE_TEXT_FIELDS.map((k) => [k, val(k)])), ...readAddress("sl_"), qty: toNum(val("qty")), price: toNum(val("price")), amount: toNum(val("amount")), paid: sl("paid").checked };
-            return validated(!v.receiverName ? "받는 사람을 입력하세요" : !v.address ? "「주소 검색」으로 주소를 찾아 주세요" : "", v);
-        },
-    });
-    return value;
-}
-
-async function putSale(id, body) {
-    const res = await saveList("sales", id, body);
-    SALES = withItem(SALES, res.item);
-    drawSales();
-    return res;
-}
-
-const saleToast = ({ applebook }, message) => {
-    if (applebook?.error) return toast("warning", "들에촌愛에 반영하지 못했습니다", `${applebook.error} · 「🔄 들에촌愛」로 다시 맞출 수 있습니다`);
-    if (message) toast("success", message + (applebook ? " · 들에촌愛 반영" : ""));
-};
-
-async function submitSale(id, base) {
-    const v = await saleModal(base);
-    if (!v) return;
-    const res = await putSale(id, v);
-    saleToast(res, `저장되었습니다${res.contacts ? " · 주소록 반영" : ""}`);
-}
-
-const addSale = () => submitSale(null, { date: today(), category: saleView.category });
-
-const editSale = (id) => submitSale(id, findSale(id));
-
-const toggleSalePaid = async (id, paid) => saleToast(await putSale(id, { paid, paidDate: paid ? today() : "" }));
-
-const SALE_LABELS = { date: "날짜", senderName: "보내는 사람", senderPhone: "보내는 사람 연락처", receiverName: "받는 사람", receiverPhone: "받는 사람 연락처", zipcode: "우편번호", address: "주소", category: "분류", product: "상품", qty: "수량(박스)", price: "단가", amount: "금액", paid: "입금", paidDate: "입금일", memo: "메모" };
-
-const CHANGE_LABELS = { ...SALE_LABELS, addressDetail: "상세주소" };
-
-const APPLEBOOK_STEPS = [
-    ["added", "새로 추가"],
-    ["linked", "들에촌愛에 있던 같은 주문과 연결"],
-    ["updated", "내용 맞춤"],
-    ["removed", "들에촌愛에서 삭제"],
-];
-
-async function syncApplebook() {
-    try {
-        const plan = await api("POST", "/api/sales/applebook", { dryRun: true });
-        const line = (s) => `<li class="py-1.5 border-b border-slate-100 last:border-0">
-            <span class="text-xs text-slate-400 tabular-nums mr-1">${mmdd(s.date)}</span><b>${esc(s.receiverName)}</b>${s.senderName ? ` <span class="text-xs text-slate-500">보낸 사람 ${esc(s.senderName)}</span>` : ""} <span class="tabular-nums">${won(s.amount)}</span>
-            ${s.changes.length ? `<p class="text-xs text-amber-600">바뀌는 칸: ${s.changes.map((k) => CHANGE_LABELS[k]).join(", ")}</p>` : ""}
-        </li>`;
-        const steps = APPLEBOOK_STEPS.filter(([k]) => plan[k].length);
-        const notes = [plan.same && `이미 같음 ${plan.same}건`, plan.kept && `들에촌愛에서 지운 ${plan.kept}건은 그대로 둠`].filter(Boolean).join(" · ");
-        const extras = [plan.products && `🏷️ 가격표 ${plan.products}건`, plan.contacts && `📒 주소록 ${plan.contacts}명`].filter(Boolean);
-        if (!steps.length && !extras.length) return toast("success", "들에촌愛와 이미 같습니다", notes);
-        const { isConfirmed } = await Swal.fire({
-            title: "🔄 들에촌愛 동기화 확인",
-            html: `<div class="text-left text-sm max-h-[60vh] overflow-y-auto overscroll-contain pr-1">
-                ${steps.map(([k, label]) => `<p class="font-bold text-slate-700 mt-3 first:mt-0">${label} ${plan[k].length}건</p><ul>${plan[k].map(line).join("")}</ul>`).join("")}
-                ${extras.length ? `<p class="font-bold text-slate-700 mt-3 first:mt-0">함께 맞출 것: ${extras.join(" · ")}</p>` : ""}
-                ${notes ? `<p class="text-xs text-slate-500 mt-3">${notes}</p>` : ""}
-                <p class="text-xs text-slate-400 mt-2">가계부를 기준으로 판매·가격표·주소록을 맞춥니다. 들에촌愛에서 직접 등록한 판매·가격은 건드리지 않고, 주소록은 지우지 않고 추가·갱신만 합니다.</p>
-            </div>`,
-            width: 560,
-            ...SAVE_DIALOG,
-            confirmButtonText: "동기화",
-        });
-        if (!isConfirmed) return;
-        await api("POST", "/api/sales/applebook", { dryRun: false });
-        toast("success", "들에촌愛에 반영했습니다");
-    } catch (e) {
-        toast("error", "들에촌愛 동기화 실패", e.message);
-    }
-}
-
-const copySale = (id) => {
-    const s = findSale(id);
-    copyText(
-        [`받는사람: ${personLine(s.receiverName, s.receiverPhone)}`, `주소: ${fullAddress(s)}`, (s.senderName || s.senderPhone) && `보낸사람: ${personLine(s.senderName, s.senderPhone)}`].filter(Boolean).join("\n"),
-        "배송 정보가 복사되었습니다"
-    );
-};
 
 const loadXlsx = () =>
     loadScript("https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js").then(
@@ -3126,20 +2649,6 @@ async function downloadXlsx(filename, sheets) {
     } catch (e) {
         toast("error", e.message);
     }
-}
-
-function exportSales(month = "") {
-    const list = filteredSales().filter((s) => s.date.startsWith(month));
-    const rows = visibleSaleGroups(list)
-        .flatMap(([, items]) => items)
-        .map((s) => ({ ...Object.fromEntries(Object.entries(SALE_LABELS).map(([k, label]) => [label, s[k]])), 분류: categoryName(s), 입금: s.paid ? "입금" : "미입금" }));
-    const sheets = [["판매 내역", rows]];
-    if (!month) {
-        const summary = monthTotals(list).map((t) => ({ 월: t.month, 건수: t.count, "수량(박스)": t.qty, 금액: t.amount, "미입금 건수": t.unpaidCount, "미입금 금액": t.unpaid }));
-        sheets.push(["월별 합계", summary]);
-    }
-    const period = [saleView.year && `${saleView.year}년`, saleView.month && monthOnly(saleView.month), saleView.category && categoryName(saleView)].filter(Boolean).join("_");
-    return downloadXlsx(`들에촌愛판매_${month || period || today()}.xlsx`, sheets);
 }
 
 const exportAddresses = (template = false) => {
@@ -3186,14 +2695,6 @@ async function importAddresses() {
     } catch (e) {
         toast("error", e.message);
     }
-}
-
-async function deleteSale(id) {
-    if (!(await confirmDelete(`${findSale(id).receiverName}님 판매 기록이 삭제됩니다. 주소록은 그대로 남습니다.`))) return;
-    const res = await api("DELETE", `/api/sales/${id}`);
-    SALES = SALES.filter((s) => s.id !== id);
-    drawSales();
-    saleToast(res, "판매 기록이 삭제되었습니다");
 }
 
 function renderAll() {
@@ -3559,7 +3060,6 @@ async function showTab(name, load = false) {
     document.getElementById(`tab-${name}`).classList.remove("hidden");
     if (load || ["ledger", "monthly", "trips"].includes(name)) await reload();
     if (name === "ledger") renderLedger();
-    if (name === "sales") renderSales();
     if (name === "addresses") loadAddresses();
     if (name === "monthly") renderMonthly();
     if (name === "history") renderHistory();
@@ -3573,7 +3073,7 @@ document.getElementById("logoutBtn").addEventListener("click", async () => {
 
 document.querySelectorAll(".tab-btn").forEach((btn) => btn.addEventListener("click", () => showTab(btn.dataset.tab)));
 
-const addActions = { banks: saveBank, cards: saveCard, fixed: saveFixed, trips: saveTrip, addresses: saveAddress, sales: addSale };
+const addActions = { banks: saveBank, cards: saveCard, fixed: saveFixed, trips: saveTrip, addresses: saveAddress };
 document.addEventListener("keydown", (e) => {
     if (e.key !== "+" || e.repeat || Swal.isVisible()) return;
     const t = e.target;

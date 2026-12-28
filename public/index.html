@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>가계부 작성 도우미</title>
+    <title>우리집 살림</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
@@ -15,9 +15,10 @@
         td.tabular-nums { white-space: nowrap; }
         td.tabular-nums span.block { white-space: normal; word-break: keep-all; }
         @media (max-width: 639px) {
-            #tabBar { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+            #tabBar { flex-wrap: nowrap; column-gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
             #tabBar::-webkit-scrollbar { display: none; }
-            .tab-btn { flex-shrink: 0; }
+            .tab-group, .tab-group > * { flex-shrink: 0; }
+            .tab-group + .tab-group { border-left: 1px solid #cbd5e1; padding-left: 10px; }
             .compact-table :is(th, td) { padding-left: 2px; padding-right: 2px; }
             .compact-table td:first-child { font-size: 13px; }
             .compact-table td.tabular-nums { font-size: 12px; letter-spacing: -0.02em; }
@@ -27,26 +28,35 @@
 <body class="bg-slate-100 text-slate-800 min-h-screen">
     <header class="bg-indigo-600 text-white shadow">
         <div class="max-w-5xl mx-auto px-4 py-5 flex items-center gap-3">
-            <span class="text-2xl">💰</span>
-            <h1 class="text-xl font-bold">가계부 작성 도우미</h1>
+            <span class="text-2xl">🏡</span>
+            <h1 class="text-xl font-bold">우리집 살림</h1>
             <span id="storageBadge" class="ml-auto text-xs font-medium px-2.5 py-1 rounded-full bg-indigo-500/70">저장소 확인 중…</span>
             <button id="logoutBtn" class="text-sm bg-indigo-500 hover:bg-indigo-400 px-3 py-1.5 rounded-lg transition">로그아웃</button>
         </div>
     </header>
 
     <nav class="bg-white border-b sticky top-0 z-10">
-        <div id="tabBar" class="max-w-5xl mx-auto px-4 flex flex-wrap gap-2 py-3">
-            <button data-tab="banks" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">🏦 은행</button>
-            <button data-tab="cards" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">💳 카드</button>
-            <button data-tab="fixed" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">🧾 고정 지출</button>
-            <button data-tab="overview" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">🗂️ 은행별 카드</button>
-            <button data-tab="ledger" class="tab-btn active px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">💰 잔액·거래</button>
-            <button data-tab="monthly" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">📅 이번달 결제</button>
-            <button data-tab="trips" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">🧳 모임·여행</button>
-            <button data-tab="history" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">📜 이력</button>
-            <button data-tab="sales" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">🧺 들에촌愛</button>
-            <button data-tab="addresses" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">📒 주소록</button>
-            <button data-tab="system" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">⚙️ 시스템</button>
+        <div id="tabBar" class="max-w-5xl mx-auto px-4 flex flex-wrap gap-x-6 gap-y-2 py-3">
+            <div class="tab-group flex items-center gap-2">
+                <span class="hidden sm:inline text-xs font-bold text-slate-400 w-9">가계부</span>
+                <button data-tab="ledger" class="tab-btn active px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">💰 잔액·거래</button>
+                <button data-tab="monthly" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">📅 이번달 결제</button>
+                <button data-tab="history" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">📜 이력</button>
+            </div>
+            <div class="tab-group flex items-center gap-2">
+                <span class="hidden sm:inline text-xs font-bold text-slate-400 w-9">생활</span>
+                <button data-tab="trips" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">🧳 모임·여행</button>
+                <button data-tab="addresses" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">📒 주소록</button>
+                <a href="https://hair.deulechon-love.workers.dev" target="_blank" rel="noopener" class="px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition hover:bg-slate-200">✂️ 우리집 미용실 <span class="text-xs text-slate-400">↗</span></a>
+            </div>
+            <div class="tab-group flex items-center gap-2">
+                <span class="hidden sm:inline text-xs font-bold text-slate-400 w-9">설정</span>
+                <button data-tab="banks" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">🏦 은행</button>
+                <button data-tab="cards" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">💳 카드</button>
+                <button data-tab="fixed" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">🧾 고정 지출</button>
+                <button data-tab="overview" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">🗂️ 은행별 카드</button>
+                <button data-tab="system" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">⚙️ 시스템</button>
+            </div>
         </div>
     </nav>
 
@@ -59,7 +69,6 @@
         <section id="tab-monthly" class="tab-panel hidden"></section>
         <section id="tab-trips" class="tab-panel hidden"></section>
         <section id="tab-history" class="tab-panel hidden"></section>
-        <section id="tab-sales" class="tab-panel hidden"></section>
         <section id="tab-addresses" class="tab-panel hidden"></section>
         <section id="tab-system" class="tab-panel hidden"></section>
     </main>

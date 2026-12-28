@@ -17,7 +17,6 @@ const RECEIPTS_DIR = path.join(DATA_DIR, "receipts");
 const DATABASE_URL = process.env.DATABASE_URL || "";
 const defaultData = () => ({ banks: [], accounts: [], cards: [], fixedExpenses: [], trips: [], currentBalances: {}, cardStats: {}, settings: {}, secrets: {} });
 const COLLECTIONS = ["banks", "accounts", "cards", "fixedExpenses", "trips"];
-const LISTS = { addresses: ["name"], sales: ["date", "receiverName", "address"], products: ["year", "name"], categories: ["name"] };
 const FIELDS = {
     banks: ["name", "alias", "accountLast4", "relayExclude", "relayTarget", "fundTarget", "retainAmount", "fixedTransfers"],
     accounts: ["owner", "relation", "bank", "memo"],
@@ -25,9 +24,6 @@ const FIELDS = {
     fixedExpenses: ["name", "amount", "bankId", "description"],
     trips: ["name", "start", "end", "splitMode", "closed", "members", "items"],
     addresses: ["name", "phone", "zipcode", "address", "addressDetail", "memo"],
-    sales: ["date", "senderName", "senderPhone", "receiverName", "receiverPhone", "zipcode", "address", "addressDetail", "category", "product", "qty", "price", "amount", "paid", "paidDate", "memo"],
-    products: ["year", "category", "name", "price"],
-    categories: ["name", "icon"],
 };
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
 
@@ -289,40 +285,6 @@ const storeSecret = (db, id, fields, hint = "") => {
     for (const [k, last4] of Object.entries(LAST4_OF)) if (owner && fields[k]) owner[last4] = tail4(fields[k]);
 };
 
-const APPLEBOOK_URL = (process.env.APPLEBOOK_URL || "https://apple.deulechon-love.workers.dev").replace(/\/+$/, "");
-const APPLEBOOK_SYNC_KEY = (process.env.APPLEBOOK_SYNC_KEY || "").trim();
-const pushApplebook = async (payload) => {
-    if (!APPLEBOOK_SYNC_KEY) return undefined;
-    try {
-        const r = await fetch(`${APPLEBOOK_URL}/api/sync`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${APPLEBOOK_SYNC_KEY}` },
-            body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(8000),
-        });
-        const data = await r.json().catch(() => ({}));
-        return r.ok ? data : { error: data.error || `들에촌愛 응답 오류 ${r.status}` };
-    } catch (e) {
-        return { error: e.name === "TimeoutError" ? "들에촌愛 응답이 늦습니다" : "들에촌愛에 연결하지 못했습니다" };
-    }
-};
-
-const DEFAULT_CATEGORIES = [
-    { id: "apple", name: "사과", icon: "🍎" },
-    { id: "juice", name: "사과즙", icon: "🧃" },
-    { id: "etc", name: "기타", icon: "📦" },
-];
-const readCategories = async () => {
-    const list = await store.readList("categories");
-    return list.length ? list : DEFAULT_CATEGORIES;
-};
-const categoryInUse = async (id) => (await Promise.all(["sales", "products"].map((n) => store.readList(n)))).flat().some((x) => x.category === id);
-const APPLEBOOK_KEYS = {
-    sales: { put: "sales", del: "deleted" },
-    categories: { put: "categories", del: "deletedCategories" },
-    products: { put: "products", del: "deletedProducts" },
-    addresses: { put: "contacts" },
-};
 const genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const isReceiptId = (v) => /^[a-z0-9]{8,20}$/.test(v);
 const receiptIdsOf = (trip) => (trip?.items || []).flatMap((i) => i.receipts || []);
@@ -350,17 +312,6 @@ const upsertContact = (contacts, { name, phone = "", ...fields }) => {
     return changed.length ? "updated" : "same";
 };
 
-const syncSaleContacts = async (prev, body, sale) => {
-    const touched = (keys) => keys.some((k) => k in body && (body[k] ?? "") !== (prev[k] ?? ""));
-    const people = [
-        touched(["receiverName", "receiverPhone", "zipcode", "address"]) && { name: sale.receiverName, phone: sale.receiverPhone, zipcode: sale.zipcode, address: sale.address, addressDetail: sale.addressDetail },
-        touched(["senderName", "senderPhone"]) && sale.senderName && { name: sale.senderName, phone: sale.senderPhone },
-    ].filter(Boolean);
-    if (!people.length) return null;
-    const contacts = await store.readList("addresses");
-    return people.map((p) => upsertContact(contacts, p)).some((r) => r !== "same") ? contacts : null;
-};
-
 const send = (res, status, data) => {
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(data));
@@ -385,13 +336,6 @@ const readBody = async (req) => {
     } catch {
         return {};
     }
-};
-
-const LIST_TEXT = {
-    date: (v) => day(v) || kstNow().slice(0, 10),
-    paidDate: day,
-    year: (v) => (/^\d{4}$/.test(v) ? v : ""),
-    category: (v) => (/^[a-z0-9]{1,20}$/.test(v) ? v : "apple"),
 };
 
 const normalize = (collection, body) => {
@@ -440,16 +384,11 @@ const normalize = (collection, body) => {
                 }))
                 .filter((i) => i.title && i.amount);
     }
-    if (collection in LISTS)
+    if (collection === "addresses")
         for (const k in data) {
-            if (k === "paid") data.paid = !!data.paid;
-            else if (["qty", "amount", "price"].includes(k)) data[k] = Math.max(0, Math.round(Number(data[k])) || 0);
-            else {
-                const v = String(data[k] ?? "").trim();
-                data[k] = (LIST_TEXT[k] || (/phone$/i.test(k) ? formatPhone : String))(v);
-            }
+            const v = String(data[k] ?? "").trim();
+            data[k] = k === "phone" ? formatPhone(v) : v;
         }
-    if (data.paid === false) data.paidDate = "";
     return data;
 };
 
@@ -1039,21 +978,10 @@ const handleApi = async (req, res, parts) => {
         return send(res, 200, { ok: true });
     }
 
-    if (collection in LISTS) {
-        const list = collection === "categories" ? await readCategories() : await store.readList(collection);
+    if (collection === "addresses") {
+        const list = await store.readList("addresses");
         if (method === "GET") return send(res, 200, list);
-        const toApplebook = (action, values) => {
-            const key = APPLEBOOK_KEYS[collection]?.[action];
-            return key ? pushApplebook({ [key]: values }) : undefined;
-        };
-        if (collection === "sales" && id === "applebook" && method === "POST") {
-            if (!APPLEBOOK_SYNC_KEY) return send(res, 503, { error: "Render 환경변수 APPLEBOOK_SYNC_KEY가 설정되지 않았습니다" });
-            const { dryRun } = await readBody(req);
-            const [categories, products, contacts] = await Promise.all([readCategories(), store.readList("products"), store.readList("addresses")]);
-            const result = await pushApplebook({ sales: list, categories, products, contacts, full: true, dryRun: dryRun !== false });
-            return send(res, result.error ? 502 : 200, result);
-        }
-        if (collection === "addresses" && id === "import" && method === "POST") {
+        if (id === "import" && method === "POST") {
             const { rows } = await readBody(req);
             if (!Array.isArray(rows)) return send(res, 400, { error: "가져올 행이 없습니다" });
             const counts = { added: 0, updated: 0, same: 0, invalid: 0 };
@@ -1062,23 +990,20 @@ const handleApi = async (req, res, parts) => {
                 counts[contact.name ? upsertContact(list, contact) : "invalid"]++;
             }
             if (counts.added || counts.updated) await store.writeList("addresses", list);
-            return send(res, 200, { contacts: list, ...counts, applebook: counts.added || counts.updated ? await toApplebook("put", list) : undefined });
+            return send(res, 200, { contacts: list, ...counts });
         }
         if (method === "DELETE" && id) {
-            if (collection === "categories" && (id === "apple" || (await categoryInUse(id)))) return send(res, 409, { error: id === "apple" ? "사과 분류는 지울 수 없습니다" : "이 분류를 쓰는 판매나 가격이 있어 지울 수 없습니다" });
-            await store.writeList(collection, list.filter((x) => x.id !== id));
-            return send(res, 200, { ok: true, applebook: await toApplebook("del", [id]) });
+            await store.writeList("addresses", list.filter((x) => x.id !== id));
+            return send(res, 200, { ok: true });
         }
         if (method === "POST" || (method === "PUT" && id)) {
             const prev = method === "PUT" ? list.find((x) => x.id === id) : { id: genId() };
             if (!prev) return send(res, 404, { error: "찾을 수 없습니다" });
-            const body = normalize(collection, await readBody(req));
-            const item = { ...prev, ...body, id: prev.id };
-            if (LISTS[collection].some((k) => !item[k])) return send(res, 400, { error: "필수 항목을 입력하세요" });
-            const next = method === "PUT" ? list.map((x) => (x.id === id ? item : x)) : [...list, item];
-            const contacts = collection === "addresses" ? next : collection === "sales" ? await syncSaleContacts(prev, body, item) : null;
-            await Promise.all([store.writeList(collection, next), collection === "sales" && contacts && store.writeList("addresses", contacts)]);
-            return send(res, 200, { item, contacts, applebook: await toApplebook("put", [item]) });
+            const item = { ...prev, ...normalize("addresses", await readBody(req)), id: prev.id };
+            if (!item.name) return send(res, 400, { error: "필수 항목을 입력하세요" });
+            const contacts = method === "PUT" ? list.map((x) => (x.id === id ? item : x)) : [...list, item];
+            await store.writeList("addresses", contacts);
+            return send(res, 200, { item, contacts });
         }
     }
 
@@ -1158,7 +1083,7 @@ const server = http.createServer(async (req, res) => {
 (async () => {
     await store.init();
     SESSION_SECRET = await store.secret();
-    server.listen(PORT, () => console.log(`가계부 도우미 실행 중 (${DATABASE_URL ? "postgres" : "file"} 저장): http://localhost:${PORT}`));
+    server.listen(PORT, () => console.log(`우리집 살림 실행 중 (${DATABASE_URL ? "postgres" : "file"} 저장): http://localhost:${PORT}`));
 })().catch((err) => {
     console.error("서버 시작 실패:", err);
     process.exit(1);

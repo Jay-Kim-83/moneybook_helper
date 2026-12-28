@@ -1,7 +1,7 @@
 {
     "name": "moneybook",
     "version": "1.0.0",
-    "description": "가계부 작성 도우미 (DATABASE_URL 있으면 Postgres, 없으면 파일 저장)",
+    "description": "우리집 살림 — 가족 가계부 (DATABASE_URL 있으면 Postgres, 없으면 파일 저장)",
     "main": "server.js",
     "scripts": {
         "start": "node server.js",
