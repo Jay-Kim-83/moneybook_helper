@@ -1719,21 +1719,21 @@ function renderSummary() {
     const source = fundSource();
     const fundStep = source && { key: `${source.id}>${source.fundTarget}:s`, fromId: source.id, toId: source.fundTarget };
     const shortOf = (p) => p.shortfalls.reduce((s, x) => s + x.amount, 0);
-    const solvePlan = (minRelay) => {
-        const planWith = (amount, bal = balanceOf) => computeRelayPlan(bal, paymentByBank, expenseByBank, fundStep && amount > 0 ? { ...fundStep, amount } : null, minRelay);
-        const base = planWith(0);
-        const need = shortOf(base);
-        const fundAmount = fundStep && need && (open || done[fundStep.key]) ? need - shortOf(planWith(need)) : 0;
-        const plan = fundAmount > 0 ? planWith(fundAmount) : base;
-        return { planWith, fundAmount, plan, shortTotal: shortOf(plan) };
+    const planWith = (amount, minRelay, bal = balanceOf) => computeRelayPlan(bal, paymentByBank, expenseByBank, fundStep && amount > 0 ? { ...fundStep, amount } : null, minRelay);
+    const need = shortOf(planWith(0, 1));
+    const canFund = fundStep && need && (open || done[fundStep.key]);
+    const solvePlan = (fundAmount, minRelay) => {
+        const plan = planWith(fundAmount, minRelay);
+        return { fundAmount, minRelay, plan, shortTotal: shortOf(plan) };
     };
-    const fullPlan = solvePlan(1);
-    const trimmedPlan = window._keepSmallRelays ? fullPlan : solvePlan(MIN_RELAY_AMOUNT);
-    const { planWith, fundAmount, plan, shortTotal } = trimmedPlan.shortTotal > fullPlan.shortTotal ? fullPlan : trimmedPlan;
+    const fullPlan = solvePlan(canFund ? need - shortOf(planWith(need, 1)) : 0, 1);
+    const addedShort = shortOf(planWith(fullPlan.fundAmount, MIN_RELAY_AMOUNT)) - fullPlan.shortTotal;
+    const trimmedPlan = solvePlan(fullPlan.fundAmount + (canFund ? addedShort : 0), MIN_RELAY_AMOUNT);
+    const { fundAmount, minRelay, plan, shortTotal } = window._keepSmallRelays || trimmedPlan.shortTotal > fullPlan.shortTotal ? fullPlan : trimmedPlan;
     const { shortfalls } = plan;
     const depositBank = shortfalls.find(({ bank }) => {
         const deposited = (id) => balanceOf(id) + (id === bank.id ? shortTotal : 0);
-        return !planWith(fundAmount, deposited).shortfalls.length;
+        return !planWith(fundAmount, minRelay, deposited).shortfalls.length;
     })?.bank;
     const shortAmount = `<b class="text-base text-red-600 tabular-nums">${won(shortTotal)}</b>`;
     const depositNotice = open && shortTotal
