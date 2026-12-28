@@ -343,6 +343,8 @@ async function copySecret(k) {
     if (v != null) await copyText(String(v));
 }
 
+const MIN_RELAY_AMOUNT = 1000;
+
 const relayChain = () => DB.banks.filter((b) => !b.relayExclude);
 
 const fundSource = () => {
@@ -1521,8 +1523,9 @@ async function renderMonthly() {
     window._transfersDone = current.transfersDone || {};
     window._transferLog = current.transferLog || [];
     window._balancesManual = current.balancesManual || {};
-
     const live = isLiveCycle();
+    window._keepSmallRelays = !live && (current.plan?.some((t) => t.kind === "transfer" && !t.fund && !t.fixed && t.amount < MIN_RELAY_AMOUNT) ?? true);
+
     const balanceRows = DB.banks.length
         ? DB.banks
               .map((b) => {
@@ -1715,14 +1718,19 @@ function renderSummary() {
     const open = isOpenCycle();
     const source = fundSource();
     const fundStep = source && { key: `${source.id}>${source.fundTarget}:s`, fromId: source.id, toId: source.fundTarget };
-    const planWith = (amount, bal = balanceOf) => computeRelayPlan(bal, paymentByBank, expenseByBank, fundStep && amount > 0 ? { ...fundStep, amount } : null);
     const shortOf = (p) => p.shortfalls.reduce((s, x) => s + x.amount, 0);
-    const base = planWith(0);
-    const need = shortOf(base);
-    const fundAmount = fundStep && need && (open || done[fundStep.key]) ? need - shortOf(planWith(need)) : 0;
-    const plan = fundAmount > 0 ? planWith(fundAmount) : base;
+    const solvePlan = (minRelay) => {
+        const planWith = (amount, bal = balanceOf) => computeRelayPlan(bal, paymentByBank, expenseByBank, fundStep && amount > 0 ? { ...fundStep, amount } : null, minRelay);
+        const base = planWith(0);
+        const need = shortOf(base);
+        const fundAmount = fundStep && need && (open || done[fundStep.key]) ? need - shortOf(planWith(need)) : 0;
+        const plan = fundAmount > 0 ? planWith(fundAmount) : base;
+        return { planWith, fundAmount, plan, shortTotal: shortOf(plan) };
+    };
+    const fullPlan = solvePlan(1);
+    const trimmedPlan = window._keepSmallRelays ? fullPlan : solvePlan(MIN_RELAY_AMOUNT);
+    const { planWith, fundAmount, plan, shortTotal } = trimmedPlan.shortTotal > fullPlan.shortTotal ? fullPlan : trimmedPlan;
     const { shortfalls } = plan;
-    const shortTotal = shortOf(plan);
     const depositBank = shortfalls.find(({ bank }) => {
         const deposited = (id) => balanceOf(id) + (id === bank.id ? shortTotal : 0);
         return !planWith(fundAmount, deposited).shortfalls.length;
@@ -1844,7 +1852,7 @@ function renderSummary() {
         : "";
 }
 
-function computeRelayPlan(balanceOf, paymentByBank, expenseByBank, fund) {
+function computeRelayPlan(balanceOf, paymentByBank, expenseByBank, fund, minRelay) {
     const chain = relayChain();
     const inflow = {}, outflow = {}, items = [];
     if (fund) {
@@ -1864,7 +1872,7 @@ function computeRelayPlan(balanceOf, paymentByBank, expenseByBank, fund) {
         }
         const targetId = b.relayTarget === "none" ? null : b.relayTarget || chain[i + 1]?.id;
         const amount = avail - (Number(b.retainAmount) || 0);
-        if (targetId && amount > 0) {
+        if (targetId && amount >= minRelay) {
             items.push({ kind: "transfer", key: `${b.id}>${targetId}:a`, fromId: b.id, toId: targetId, amount, back: chain.findIndex((x) => x.id === targetId) < i });
             inflow[targetId] = (inflow[targetId] || 0) + amount;
             outflow[b.id] = (outflow[b.id] || 0) + amount;
