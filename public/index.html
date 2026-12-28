@@ -12,6 +12,15 @@
     <style>
         body { font-family: "Noto Sans KR", sans-serif; }
         .tab-btn.active { background-color: #4f46e5; color: #fff; }
+        td.tabular-nums { white-space: nowrap; }
+        td.tabular-nums span.block { white-space: normal; word-break: keep-all; }
+        @media (max-width: 639px) {
+            #tabBar { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+            #tabBar::-webkit-scrollbar { display: none; }
+            .tab-btn { flex-shrink: 0; }
+            .compact-table :is(th, td) { padding-left: 3px; padding-right: 3px; }
+            .compact-table td.tabular-nums { font-size: 12px; letter-spacing: -0.02em; }
+        }
     </style>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
@@ -25,7 +34,7 @@
     </header>
 
     <nav class="bg-white border-b sticky top-0 z-10">
-        <div class="max-w-5xl mx-auto px-4 flex flex-wrap gap-2 py-3">
+        <div id="tabBar" class="max-w-5xl mx-auto px-4 flex flex-wrap gap-2 py-3">
             <button data-tab="banks" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">🏦 은행</button>
             <button data-tab="cards" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">💳 카드</button>
             <button data-tab="fixed" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 transition">🧾 고정 지출</button>

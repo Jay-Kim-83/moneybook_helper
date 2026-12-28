@@ -969,6 +969,7 @@ function drawLedger() {
             if (c) total += c.amount;
             totalNeed += need;
             const free = c && need ? c.amount - need : null;
+            const sourceTag = c ? balanceSourceTag(c) : "수집 전";
 
             if (due.length || retain) {
                 const tipRow = (label, amount, opt = {}) =>
@@ -986,11 +987,11 @@ function drawLedger() {
             }
 
             return `<tr class="border-b border-slate-100">
-                <td onclick="bankTxModal('${b.id}')" title="클릭하면 이 기간 거래를 팝업으로 표시" class="py-2 px-2 font-medium whitespace-nowrap cursor-pointer text-slate-700 hover:text-indigo-600">🏦 ${b.name}</td>
+                <td onclick="bankTxModal('${b.id}')" title="클릭하면 이 기간 거래를 팝업으로 표시" class="py-2 px-2 font-medium whitespace-nowrap cursor-pointer text-slate-700 hover:text-indigo-600">🏦 ${b.name}<span class="block sm:hidden text-[10px] font-normal text-slate-400">${sourceTag}</span></td>
                 <td onclick="editBalance('${b.id}')" title="클릭해서 잔액 직접 입력" class="py-2 px-2 text-right tabular-nums font-bold cursor-pointer hover:bg-slate-50 ${c ? (c.amount >= 0 ? "text-slate-800" : "text-red-600") : "text-slate-300"}">${c ? won(c.amount) : "✏️ 입력"}</td>
                 <td ${window._needTips[b.id] ? `onmouseenter="showNeedTip(this, '${b.id}')" onmouseleave="hideNeedTip()" onclick="showNeedTip(this, '${b.id}')"` : ""} class="py-2 px-2 text-right tabular-nums ${window._needTips[b.id] ? "cursor-help" : ""} ${need ? "text-orange-500" : "text-slate-300"}">${need ? won(need) : "—"}${paid ? `<span class="block text-[10px] text-green-600">✓ ${won(paid)} 출금 확인</span>` : ""}${retainUsed ? `<span class="block text-[10px] text-slate-400">남길 ${won(retain)} 중 ${won(retainUsed)} 출금 소진</span>` : ""}</td>
                 <td class="py-2 px-2 text-right tabular-nums font-bold ${free == null ? "text-slate-300" : free >= 0 ? "text-green-600" : "text-red-600"}">${free == null ? "—" : won(free)}</td>
-                <td class="py-2 px-2 text-right text-xs text-slate-400 whitespace-nowrap">${c ? balanceSourceTag(c) : "수집 전"}</td>
+                <td class="hidden sm:table-cell py-2 px-2 text-right text-xs text-slate-400 whitespace-nowrap">${sourceTag}</td>
             </tr>`;
         })
         .join("");
@@ -1009,14 +1010,14 @@ function drawLedger() {
             const cumThisMonth = cum && String(cum.at) >= p.start && String(cum.at) <= p.end + " 99:99";
             const diff = approved && cumThisMonth && cum.amount !== approved ? cum.amount - approved : 0;
             return `<tr class="border-b border-slate-100">
-                <td class="py-2 px-2 font-medium text-slate-700 whitespace-nowrap">💳 ${c.company}${c.alias ? ` <span class="text-xs font-normal text-slate-400">(${c.alias})</span>` : ""}${c.payDay ? `<span class="block text-[10px] text-slate-400">📅 매월 ${c.payDay}일</span>` : ""}</td>
+                <td class="py-2 px-2 font-medium text-slate-700 whitespace-nowrap">💳 ${c.company}${c.alias ? ` <span class="text-xs font-normal text-slate-400">(${c.alias})</span>` : ""}${c.payDay ? `<span class="block text-[10px] text-slate-400">📅 매월 ${c.payDay}일</span>` : ""}<span class="block sm:hidden text-[10px] font-normal text-slate-400">🏦 ${bankName(c.bankId)}</span></td>
                 <td class="py-2 px-2 text-right tabular-nums font-bold ${approved ? "text-purple-600" : "text-slate-300"}">${approved ? won(approved) : "—"}</td>
                 <td class="py-2 px-2 text-right tabular-nums ${cum ? "text-slate-700" : "text-slate-300"}">${cum ? won(cum.amount) : "—"}${cum ? `<span class="block text-[10px] text-slate-400">📩 ${cum.at.slice(5)}</span>` : ""}${diff ? `<span class="block text-[10px] text-amber-600">⚠ 승인 합계와 ${won(Math.abs(diff))} 차이</span>` : ""}</td>
                 <td class="py-2 px-2 text-right tabular-nums font-bold ${up ? "text-red-500" : "text-slate-300"}">${up ? won(up.amount) : "—"}${up ? `<span class="block text-[10px] text-slate-400">📩 ${up.at.slice(5)}</span>` : ""}${(() => {
                     const entered = Number(window._ledgerRec?.payments?.[c.id]) || 0;
                     return up && entered && entered !== up.amount ? `<span class="block text-[10px] text-amber-600">⚠ 입력값 ${won(entered)}과 ${won(Math.abs(entered - up.amount))} 차이</span>` : "";
                 })()}</td>
-                <td class="py-2 px-2 text-right text-xs text-slate-400 whitespace-nowrap">🏦 ${bankName(c.bankId)}</td>
+                <td class="hidden sm:table-cell py-2 px-2 text-right text-xs text-slate-400 whitespace-nowrap">🏦 ${bankName(c.bankId)}</td>
             </tr>`;
         })
         .join("");
@@ -1087,14 +1088,14 @@ function drawLedger() {
         <div class="grid grid-cols-1 gap-4">
             ${collapsible("bal", `은행별 현재 잔액 <span class="text-xs font-normal text-slate-400">(유지 필요 = 이번 기간에 안 빠져나간 카드값+카드외지출 + 남길 금액 — 같은 금액의 출금 문자가 오면 자동 차감)</span>`, `
             <div class="overflow-x-auto">
-                <table class="w-full text-sm">
+                <table class="compact-table w-full text-sm">
                     <thead>
                         <tr class="text-slate-500 border-b-2 border-slate-200 text-xs">
                             <th class="text-left py-2 px-2">은행</th>
                             <th class="text-right py-2 px-2">현재 잔액</th>
                             <th class="text-right py-2 px-2">유지 필요</th>
                             <th class="text-right py-2 px-2">여유</th>
-                            <th class="text-right py-2 px-2">수집</th>
+                            <th class="hidden sm:table-cell text-right py-2 px-2">수집</th>
                         </tr>
                     </thead>
                     <tbody>${balRows}</tbody>
@@ -1104,21 +1105,21 @@ function drawLedger() {
                             <td class="py-2.5 px-2 text-right tabular-nums text-base font-bold ${total >= 0 ? "text-slate-800" : "text-red-600"}">${won(total)}</td>
                             <td class="py-2.5 px-2 text-right tabular-nums font-bold text-orange-500">${totalNeed ? won(totalNeed) : "—"}</td>
                             <td class="py-2.5 px-2 text-right tabular-nums font-bold ${total - totalNeed >= 0 ? "text-green-600" : "text-red-600"}">${totalNeed ? won(total - totalNeed) : "—"}</td>
-                            <td></td>
+                            <td class="hidden sm:table-cell"></td>
                         </tr>
                     </tfoot>
                 </table>
             </div>`)}
             ${DB.cards.length ? collapsible("cards", `카드 사용 현황 <span class="text-xs font-normal text-slate-400">(승인 합계 = 기간 내 승인 문자 합산 · 누적/결제 예정 = 카드사 문자 수집)</span>`, `
             <div class="overflow-x-auto">
-                <table class="w-full text-sm">
+                <table class="compact-table w-full text-sm">
                     <thead>
                         <tr class="text-slate-500 border-b-2 border-slate-200 text-xs">
                             <th class="text-left py-2 px-2">카드</th>
                             <th class="text-right py-2 px-2">승인 합계</th>
                             <th class="text-right py-2 px-2">카드사 누적</th>
                             <th class="text-right py-2 px-2">결제 예정</th>
-                            <th class="text-right py-2 px-2">연결 은행</th>
+                            <th class="hidden sm:table-cell text-right py-2 px-2">연결 은행</th>
                         </tr>
                     </thead>
                     <tbody>${cardRows}</tbody>
@@ -1649,7 +1650,7 @@ function renderMonthlyExpenses() {
               .map(
                   (e, i) => `<div class="py-2 border-b border-slate-100 last:border-0">
             <div class="flex items-center gap-3">
-                <span class="flex-1 text-slate-700">${e.name} <span class="text-xs text-slate-400">(${bankName(e.bankId)})</span> <span data-expense-paid="${i}" class="text-xs text-green-600"></span></span>
+                <span class="flex-1 text-slate-700">${e.name} <span class="text-xs text-slate-400">(${bankName(e.bankId)})</span> <span data-expense-paid="${i}" class="inline-block break-keep text-xs text-green-600"></span></span>
                 <input data-expense="${i}" value="${comma(e.amount)}" type="text" inputmode="numeric" oninput="formatMoneyInput(this); onExpenseInput(${i}, this.value)"
                     class="border border-slate-300 rounded-lg px-3 py-1.5 w-36 text-right" />
                 <button onclick="removeMonthlyExpense(${i})" class="text-red-500 text-sm hover:underline">삭제</button>
@@ -1765,6 +1766,12 @@ function renderSummary() {
 
     const remainClass = (v) => (v >= 0 ? "text-green-600" : "text-red-600");
     const num = (v, cls = "text-slate-700") => `<td class="text-right py-2 px-2 tabular-nums ${cls}">${won(v)}</td>`;
+    const wide = "hidden sm:table-cell";
+    const mobileDetail = (bal, pay, exp, inf) =>
+        `<span class="sm:hidden flex flex-wrap gap-x-2 mt-0.5 text-xs font-normal text-slate-500 tabular-nums">${[["잔액", bal, "", true], ["카드", -pay, "text-red-500"], ["지출", -exp, "text-orange-500"], ["받을", inf, "text-sky-600"]]
+            .filter(([, v, , always]) => v || always)
+            .map(([label, v, cls]) => `<span class="whitespace-nowrap ${cls}">${label} ${won(v)}</span>`)
+            .join("")}</span>`;
     const totals = { bal: 0, pay: 0, exp: 0, inf: 0, remain: 0 };
     const rows = DB.banks
         .map((b) => {
@@ -1777,9 +1784,9 @@ function renderSummary() {
             totals.inf += inf;
             totals.remain += remain;
             return `<tr class="border-b border-slate-100 ${b.relayExclude ? "opacity-50" : ""}">
-                <td class="py-2 px-2 font-medium text-slate-700 whitespace-nowrap">🏦 ${b.name}${b.relayExclude ? ' <span class="text-xs text-slate-400">(제외)</span>' : ""}</td>
-                ${num(bal)}${num(pay, "text-red-500")}${num(exp, "text-orange-500")}
-                ${b.relayExclude ? '<td class="text-right py-2 px-2 text-slate-300">—</td>' : num(inf, inf ? "text-sky-600" : "text-slate-300")}
+                <td class="py-2 px-2 font-medium text-slate-700 sm:whitespace-nowrap">🏦 ${b.name}${b.relayExclude ? ' <span class="text-xs text-slate-400">(제외)</span>' : ""}${mobileDetail(bal, pay, exp, b.relayExclude ? 0 : inf)}</td>
+                ${num(bal, `${wide} text-slate-700`)}${num(pay, `${wide} text-red-500`)}${num(exp, `${wide} text-orange-500`)}
+                ${b.relayExclude ? `<td class="${wide} text-right py-2 px-2 text-slate-300">—</td>` : num(inf, `${wide} ${inf ? "text-sky-600" : "text-slate-300"}`)}
                 ${num(remain, `font-bold ${remainClass(remain)}`)}
             </tr>`;
         })
@@ -1832,19 +1839,19 @@ function renderSummary() {
                 <thead>
                     <tr class="text-slate-500 border-b-2 border-slate-200">
                         <th class="text-left py-2 px-2">은행</th>
-                        <th class="text-right py-2 px-2">잔액</th>
-                        <th class="text-right py-2 px-2">카드 결제</th>
-                        <th class="text-right py-2 px-2">카드 외</th>
-                        <th class="text-right py-2 px-2">받을 이체</th>
+                        <th class="${wide} text-right py-2 px-2">잔액</th>
+                        <th class="${wide} text-right py-2 px-2">카드 결제</th>
+                        <th class="${wide} text-right py-2 px-2">카드 외</th>
+                        <th class="${wide} text-right py-2 px-2">받을 이체</th>
                         <th class="text-right py-2 px-2">남는 금액</th>
                     </tr>
                 </thead>
                 <tbody>${rows}</tbody>
                 <tfoot>
                     <tr class="border-t-2 border-slate-300 bg-slate-50">
-                        <td class="py-2.5 px-2 font-bold text-slate-800">합계</td>
-                        ${num(totals.bal, "font-bold text-slate-800")}${num(totals.pay, "font-bold text-red-500")}${num(totals.exp, "font-bold text-orange-500")}
-                        ${num(totals.inf, "font-bold text-sky-600")}
+                        <td class="py-2.5 px-2 font-bold text-slate-800">합계${mobileDetail(totals.bal, totals.pay, totals.exp, totals.inf)}</td>
+                        ${num(totals.bal, `${wide} font-bold text-slate-800`)}${num(totals.pay, `${wide} font-bold text-red-500`)}${num(totals.exp, `${wide} font-bold text-orange-500`)}
+                        ${num(totals.inf, `${wide} font-bold text-sky-600`)}
                         ${num(totals.remain, `text-base font-bold ${remainClass(totals.remain)}`)}
                     </tr>
                 </tfoot>
@@ -3546,6 +3553,8 @@ async function showTab(name, load = false) {
     currentTab = name;
     saveChoice("activeTab", name);
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+    const tabBar = document.getElementById("tabBar"), activeTab = tabBar.querySelector(".active");
+    tabBar.scrollTo({ left: activeTab.offsetLeft - (tabBar.clientWidth - activeTab.offsetWidth) / 2, behavior: load ? "auto" : "smooth" });
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.add("hidden"));
     document.getElementById(`tab-${name}`).classList.remove("hidden");
     if (load || ["ledger", "monthly", "trips"].includes(name)) await reload();
