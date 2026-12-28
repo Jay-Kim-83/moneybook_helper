@@ -1511,10 +1511,12 @@ function useCollectedBalance(id) {
 
 async function renderMonthly() {
     if (!selectedMonth) selectedMonth = currentAnchor(cycleDay());
-    const [record, previous, recentTxs] = await Promise.all([
+    const period = cyclePeriod(selectedMonth, cycleDay());
+    const [record, previous, recentTxs, cycleTxs] = await Promise.all([
         api("GET", `/api/monthly/${selectedMonth}`),
         api("GET", `/api/monthly/${shiftMonth(selectedMonth, -1)}`),
         isOpenCycle() && fundSource() ? recentTransactions() : [],
+        isOpenCycle() ? api("GET", `/api/transactions?from=${period.start}&to=${period.end}`) : [],
     ]);
     const current = record || { month: selectedMonth, balances: {}, payments: {}, expenses: [] };
     window._monthlyExpenses = current.expenses?.length
@@ -1524,6 +1526,7 @@ async function renderMonthly() {
     window._transferLog = current.transferLog || [];
     window._balancesManual = current.balancesManual || {};
     const live = isLiveCycle();
+    window._cycleWithdrawals = live ? cycleTxs.filter((t) => t.kind === "출금" && t.status === "ok") : null;
     window._keepSmallRelays = !live && (current.plan?.some((t) => t.kind === "transfer" && !t.fund && !t.fixed && t.amount < MIN_RELAY_AMOUNT) ?? true);
 
     const balanceRows = DB.banks.length
@@ -1564,13 +1567,12 @@ async function renderMonthly() {
         : emptyState("등록된 카드가 없습니다.");
     const paymentTotal = DB.cards.length ? `<div id="paymentTotal" class="pt-3 mt-1 border-t-2 border-slate-200"></div>` : "";
 
-    const mPeriod = cyclePeriod(selectedMonth, cycleDay());
     monthlyEl.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
             <h2 class="text-lg font-bold text-slate-700">이번달 결제 입력</h2>
             <div class="flex items-center gap-1.5">
                 <button onclick="moveMonthly(-1)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-500 hover:bg-slate-50 text-sm">◀</button>
-                <span title="기록 키: ${selectedMonth}" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-sm font-medium text-slate-700 tabular-nums">${mPeriod.start.replace(/-/g, ".")} ~ ${mPeriod.end.replace(/-/g, ".")}</span>
+                <span title="기록 키: ${selectedMonth}" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-sm font-medium text-slate-700 tabular-nums">${period.start.replace(/-/g, ".")} ~ ${period.end.replace(/-/g, ".")}</span>
                 <button onclick="moveMonthly(1)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-500 hover:bg-slate-50 text-sm">▶</button>
                 <button onclick="resetMonthly()" title="이 기간 기록 초기화" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-400 hover:text-red-500 hover:bg-red-50 text-sm">🗑️</button>
             </div>
@@ -1647,7 +1649,7 @@ function renderMonthlyExpenses() {
               .map(
                   (e, i) => `<div class="py-2 border-b border-slate-100 last:border-0">
             <div class="flex items-center gap-3">
-                <span class="flex-1 text-slate-700">${e.name} <span class="text-xs text-slate-400">(${bankName(e.bankId)})</span></span>
+                <span class="flex-1 text-slate-700">${e.name} <span class="text-xs text-slate-400">(${bankName(e.bankId)})</span> <span data-expense-paid="${i}" class="text-xs text-green-600"></span></span>
                 <input data-expense="${i}" value="${comma(e.amount)}" type="text" inputmode="numeric" oninput="formatMoneyInput(this); onExpenseInput(${i}, this.value)"
                     class="border border-slate-300 rounded-lg px-3 py-1.5 w-36 text-right" />
                 <button onclick="removeMonthlyExpense(${i})" class="text-red-500 text-sm hover:underline">삭제</button>
@@ -1698,8 +1700,24 @@ async function addMonthlyExpense() {
     renderSummary();
 }
 
+function markPaidExpenses() {
+    if (isLiveCycle() && window._cycleWithdrawals) {
+        const pool = [...window._cycleWithdrawals];
+        window._monthlyExpenses.forEach((e) => {
+            const balanceTimes = [window._balancesManual[e.bankId], DB.currentBalances?.[e.bankId]?.at];
+            const i = pool.findIndex((t) => t.bankId === e.bankId && t.amount === toNum(e.amount) && balanceTimes.some((at) => at >= t.at));
+            e.paidAt = i < 0 ? undefined : pool.splice(i, 1)[0].at;
+        });
+    }
+    document.querySelectorAll("[data-expense-paid]").forEach((el) => {
+        const { paidAt } = window._monthlyExpenses[el.dataset.expensePaid];
+        el.textContent = paidAt ? `✓ ${paidAt.slice(5, 10)} 출금됨 · 플랜에서 제외` : "";
+    });
+}
+
 function renderSummary() {
     renderPaymentTotal();
+    markPaidExpenses();
     const balanceOf = (id) => toNum(document.querySelector(`[data-balance="${id}"]`)?.value);
     const sumByBank = (entries, idKey, amountFn) =>
         entries.reduce((acc, e) => {
@@ -1712,7 +1730,7 @@ function renderSummary() {
         (el) => DB.cards.find((c) => c.id === el.dataset.payment)?.bankId,
         (el) => toNum(el.value)
     );
-    const expenseByBank = sumByBank(window._monthlyExpenses, (e) => e.bankId, (e) => toNum(e.amount));
+    const expenseByBank = sumByBank(unpaidExpenses(window._monthlyExpenses), (e) => e.bankId, (e) => toNum(e.amount));
 
     const done = window._transfersDone || {};
     const open = isOpenCycle();
@@ -1861,7 +1879,7 @@ function computeRelayPlan(balanceOf, paymentByBank, expenseByBank, fund, minRela
     }
     chain.forEach((b, i) => {
         (window._monthlyExpenses || []).forEach((e, idx) => {
-            if (e.bankId === b.id && toNum(e.amount)) items.push({ kind: "expense", key: `x:${idx}:${b.id}`, fromId: b.id, name: e.name, amount: toNum(e.amount) });
+            if (e.bankId === b.id && !e.paidAt && toNum(e.amount)) items.push({ kind: "expense", key: `x:${idx}:${b.id}`, fromId: b.id, name: e.name, amount: toNum(e.amount) });
         });
         let avail = balanceOf(b.id) + (inflow[b.id] || 0) - (paymentByBank[b.id] || 0) - (expenseByBank[b.id] || 0);
         for (const t of b.fixedTransfers || []) {
@@ -3180,6 +3198,7 @@ function renderAll() {
 }
 
 const sumValues = (obj) => Object.values(obj || {}).reduce((s, v) => s + (Number(v) || 0), 0);
+const unpaidExpenses = (arr) => (arr || []).filter((e) => !e.paidAt);
 const sumExpenses = (arr) => (arr || []).reduce((s, e) => s + (Number(e.amount) || 0), 0);
 const histItem = (label, val, color, sub = "") => `<div class="text-center"><p class="text-xs text-slate-500">${label}</p><p class="text-base font-bold ${color}">${won(val)}</p>${sub ? `<p class="leading-tight">${sub}</p>` : ""}</div>`;
 
@@ -3211,7 +3230,7 @@ function renderHistoryChart(records, actByMonth = {}) {
         order: 1,
         label: "예상 잔액 (우측 축)",
         yAxisID: "y2",
-        data: records.map((r) => sumValues(r.balances) - sumValues(r.payments) - sumExpenses(r.expenses)),
+        data: records.map((r) => sumValues(r.balances) - sumValues(r.payments) - sumExpenses(unpaidExpenses(r.expenses))),
         borderColor: "#64748b",
         borderWidth: 2,
         borderDash: [5, 4],
@@ -3305,7 +3324,7 @@ async function renderHistory() {
         ? records
               .map((r, idx) => {
                   const bal = sumValues(r.balances), pay = sumValues(r.payments), exp = sumExpenses(r.expenses);
-                  const remain = bal - pay - exp;
+                  const remain = bal - pay - sumExpenses(unpaidExpenses(r.expenses));
                   const p = cyclePeriod(r.month, day);
                   const prev = records[idx + 1];
                   const prevPay = prev ? sumValues(prev.payments) : null;
