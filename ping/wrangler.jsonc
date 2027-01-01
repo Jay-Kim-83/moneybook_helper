@@ -1,0 +1,16 @@
+{
+    "name": "moneybook-ping",
+    "main": "worker.js",
+    "compatibility_date": "2026-09-01",
+    "workers_dev": false,
+    "preview_urls": false,
+    "triggers": {
+        "crons": ["* * * * *"]
+    },
+    "vars": {
+        "TARGET_URL": "https://moneybook-helper.onrender.com/login.html"
+    },
+    "observability": {
+        "enabled": true
+    }
+}
